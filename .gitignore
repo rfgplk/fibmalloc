@@ -1,0 +1,10 @@
+.build/
+__pycache__/
+.ninja_log
+.ninja_deps
+.ninja_lock
+.ruff_cache/
+AGENTS.md
+CLAUDE.md
+/research/
+/validation/

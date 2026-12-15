@@ -1,0 +1,117 @@
+# run one verification at a time under the memory limit
+rule verify
+  command = scripts/guarded python3 scripts/$script $args
+  pool = console
+build check: verify
+  script = check.py
+  args = fib --matrix
+build soak: verify
+  script = check.py
+  args = fib soak --matrix --skip serial_bulk --profile capped --upstream-flags --timeout 14400
+build abi: verify
+  script = compat.py
+build cross: verify
+  script = cross.py
+build freestanding: verify
+  script = freestanding.py
+build bench: verify
+  script = bench.py
+build bench_allocations: verify
+  script = allocation_bench.py
+default abi
+
+profile = full
+rule original_test
+  command = scripts/guarded $guard python3 scripts/check.py fib $case --exact --upstream-flags --profile $profile --timeout 14400
+  pool = console
+build test_abcmalloc_extensive: original_test
+  case = extensive
+build test_abcmalloc_extensive_tiered: original_test
+  case = extensive_tiered
+build test_abcmalloc_simple: original_test
+  case = simple
+build test_abcmalloc_leak: original_test
+  case = leak
+build test_abcmalloc_align: original_test
+  case = alignment
+build test_abcmalloc_shuffle: original_test
+  case = shuffle
+build test_abcmalloc_realloc: original_test
+  case = realloc
+build test_abcmalloc_stress: original_test
+  case = stress
+build test_abcmalloc_fuzz: original_test
+  case = fuzz
+build test_abcmalloc_fuzz_conv: original_test
+  case = fuzz_conv
+build test_abcmalloc_is_zeroed: original_test
+  case = is_zeroed
+build test_abcmalloc_list_strings: original_test
+  case = list_strings
+build test_abcmalloc_tree: original_test
+  case = tree
+build test_abcmalloc_broad: original_test
+  case = broad
+build test_abcmalloc_thread: original_test
+  case = threading
+build test_abcmalloc_primary: original_test
+  case = primary
+build test_core_alloc_free: original_test
+  case = core/abcmalloc_alloc_free
+build test_core_arena: original_test
+  case = core/abcmalloc_arena
+build test_core_imm: original_test
+  case = core/abcmalloc_imm
+build test_core_info: original_test
+  case = core/abcmalloc_info
+build test_core_leak: original_test
+  case = core/abcmalloc_leak
+build test_core_vet: original_test
+  case = core/abcmalloc_vet
+build test_rigor_abcmalloc: original_test
+  case = rigor/abcmalloc
+build test_rigor_persistent: original_test
+  case = rigor/abcmalloc_persistent
+build test_rigor_sizes: original_test
+  case = rigor/abcmalloc_sizes
+build test_rigor_stress: original_test
+  case = rigor/abcmalloc_stress
+build test_rigor_overlap_probe: original_test
+  case = rigor/abc_overlap_probe
+build test_rigor_soak: original_test
+  case = rigor/abcmalloc_soak
+  profile = capped
+build test_rigor_soak_serial_bulk: original_test
+  case = rigor/abcmalloc_soak_serial_bulk
+  guard = --bulk
+build test_rigor_realloc: original_test
+  case = rigor/abcmalloc_realloc
+build test_doctor_faults: original_test
+  case = doctor/faults
+build test_doctor_overflow: original_test
+  case = doctor/overflow
+build test_doctor_selftests: original_test
+  case = doctor/selftests
+build test_doctor_structdump: original_test
+  case = doctor/structdump
+build test_doctor_wild: original_test
+  case = doctor/wild
+build abcmalloc_core: phony test_core_alloc_free test_core_arena test_core_imm test_core_info test_core_leak test_core_vet
+build abcmalloc_rigor: phony test_rigor_abcmalloc test_rigor_persistent test_rigor_sizes test_rigor_stress test_rigor_overlap_probe test_rigor_soak test_rigor_soak_serial_bulk test_rigor_realloc
+build abcmalloc_doctor: phony test_doctor_faults test_doctor_overflow test_doctor_selftests test_doctor_structdump test_doctor_wild
+build abcmalloc_tests: phony abcmalloc_core abcmalloc_rigor abcmalloc_doctor
+
+build growth: verify
+  script = growth.py
+build legacy: verify
+  script = legacy_bench.py
+
+rule install_standalone
+  command = python3 scripts/standalone.py
+  description = Building the standalone headers and libraries
+build standalone: install_standalone
+
+rule check_standalone
+  command = sh tests/abi/standalone.sh .build/standalone fibmalloc
+  description = Checking the installed C++ headers and C linkage
+build test_standalone: check_standalone standalone

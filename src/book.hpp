@@ -1,0 +1,585 @@
+// Copyright (c) 2025 David Lucius Severus
+//
+// Permission is hereby granted, free of charge, to any person obtaining
+// a copy of this software and associated documentation files (the
+// "Software"), to deal in the Software without restriction, including
+// without limitation the rights to use, copy, modify, merge, publish,
+// distribute, sublicense, and/or sell copies of the Software, and to
+// permit persons to whom the Software is furnished to do so, subject to
+// the following conditions:
+//
+// The above copyright notice and this permission notice shall be
+// included in all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+// EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+// MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+// NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+// LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+// OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+// WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+#pragma once
+
+#if defined(FIBMALLOC_LEGACY_SHEETS)
+
+#include "__sys.hpp"
+#include "cache_list.hpp"
+#include "config.hpp"
+#include "free_list.hpp"
+#include "sheet_header.hpp"
+#include "va_reserve.hpp"
+#include <micron/except.hpp>
+#include <micron/memory/actions.hpp>
+#include <micron/memory/addr.hpp>
+#include <micron/memory/allocation/kmemory.hpp>
+#include <micron/memory/placement_new.hpp>
+#include <micron/types.hpp>
+
+namespace abc
+{
+
+inline micron::__chunk<byte>
+__get_kernel_chunk(usize size)
+{
+  if ( auto *p = __va_carve(size); p ) [[likely]] {
+    const usize rounded = (size + __sheet_align_mask) & ~__sheet_align_mask;
+    return { reinterpret_cast<byte *>(p), rounded };
+  }
+  return { micron::sys_allocator<byte>::alloc(size), size };
+}
+
+inline void
+__release_kernel_chunk(const micron::__chunk<byte> &mem)
+{
+  if ( __va_contains(mem.ptr) ) {
+    __va_release(micron::ptr_cast<addr_t *>(mem.ptr), mem.len);
+    return;
+  }
+  micron::sys_allocator<byte>::dealloc(mem.ptr, mem.len);
+}
+
+// a sheet can span several system pages
+template<u64 Sz> class sheet
+{
+public:
+  constexpr static const u64 __size_class = Sz;      // used by tomb_for
+private:
+  using stack_page_list = __buddy_list<micron::__chunk<byte>, __size_class, 64>;
+  micron::__chunk<byte> __kernel_memory;
+  stack_page_list __book;
+  usize __guard_offset;
+
+  // keep the range fields together for the sheet walker
+  friend struct __ins_probe;
+
+  inline __attribute__((always_inline)) void
+  __impl_release(void) noexcept
+  {
+    if ( !__kernel_memory.zero() ) {
+      __sheet_unregister(__kernel_memory.ptr, __kernel_memory.len);
+      __release_kernel_chunk(__kernel_memory);
+      __kernel_memory.ptr = nullptr;
+      __kernel_memory.len = 0;
+    }
+  }
+
+public:
+  ~sheet() noexcept { __impl_release(); };
+
+  sheet(void) = delete;
+
+  sheet(__arena *owner, const micron::__chunk<byte> &mem) : __kernel_memory(mem), __book(mem), __guard_offset(0)
+  {
+    __sheet_register(owner, mem.ptr, mem.len);
+  }
+
+  sheet(__arena *owner, const micron::__chunk<byte> &mem, usize offset)
+      : __kernel_memory(mem), __book(micron::__chunk<byte>{ mem.ptr, mem.len - offset }), __guard_offset(offset)
+  {
+    __sheet_register(owner, mem.ptr, mem.len);
+  }
+
+  sheet(const sheet &) = delete;
+
+  sheet(sheet &&o) noexcept
+      : __kernel_memory(micron::exchange(o.__kernel_memory, nullptr)), __book(micron::move(o.__book)),
+        __guard_offset(micron::exchange(o.__guard_offset, usize{}))
+  {
+  }
+
+  sheet &operator=(const sheet &) = delete;
+
+  sheet &
+  operator=(sheet &&o) noexcept
+  {
+    if ( this == &o ) return *this;
+    // WARNING: the previous mapping may already be gone
+    // discard the old cache with the sheet without walking it
+    this->~sheet();
+    return *new (this) sheet(micron::move(o));
+  }
+
+  bool
+  freeze(void)
+  {
+    return freeze(micron::prot_read);
+  }
+
+  bool
+  freeze(int prot)
+  {
+    return micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, prot) == 0;
+  }
+
+  void
+  release(void)
+  {
+    __impl_release();
+  }
+
+  bool
+  empty(void) const noexcept
+  {
+    return __kernel_memory.zero();
+  }
+
+  // return null on failure
+  micron::__chunk<byte>
+  mark(usize mem_sz)
+  {
+    if ( empty() ) return { nullptr, 0 };
+    micron::__chunk<byte> _p = __book.allocate(mem_sz);
+    if ( _p.zero() or _p.invalid() ) return { nullptr, 0 };
+    return _p;
+  }
+
+  // register an existing range
+  micron::__chunk<byte>
+  temporal_mark(usize mem_sz)
+  {
+    if ( empty() ) return { nullptr, 0 };
+    micron::__chunk<byte> _p = __book.temporal_allocate(mem_sz);
+    if ( _p.zero() or _p.invalid() ) return { nullptr, 0 };
+    return _p;
+  }
+
+  // force a grant or report failure
+  micron::__chunk<byte>
+  try_mark(usize mem_sz)
+  {
+    if ( empty() ) micron::abort();
+    micron::__chunk<byte> _p = __book.allocate(mem_sz);
+
+    if ( _p.zero() or _p.invalid() ) return { micron::numeric_limits<byte *>::max(), 0xFF };
+    return _p;
+  }
+
+  bool
+  try_unmark(micron::__chunk<byte> _p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p.zero() ) micron::abort();
+    auto r = __book.deallocate(_p);
+    if ( r == __flag_out_of_space ) return false;
+    if ( r == __flag_invalid or r == __flag_failure ) return false;
+    return true;
+  }
+
+  bool
+  try_tombstone(micron::__chunk<byte> _p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p.zero() ) micron::abort();
+    auto r = __book.tombstone(_p);
+    if ( r == __flag_out_of_space ) return false;
+    if ( r == __flag_invalid or r == __flag_failure ) return false;
+    return true;
+  }
+
+  bool
+  try_unmark_no_size(byte *_p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p == nullptr ) micron::abort();
+    __book.deallocate(_p);
+    return true;
+  }
+
+  bool
+  try_tombstone_no_size(byte *_p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p == nullptr ) micron::abort();
+    __book.tombstone(_p);
+    return true;
+  }
+
+  bool
+  find(byte *_p)
+  {
+    if ( !_p ) return false;
+    if ( empty() ) micron::abort();
+    return __book.is_allocated(_p) && !__book.is_tombstoned(_p);
+  }
+
+  // read the header for the per class cache
+  usize
+  block_size_of(byte *ptr) const
+  {
+    return __book.block_size(ptr);
+  }
+
+  // only a live block start counts
+  bool
+  is_block_allocated(byte *ptr) const
+  {
+    return __book.is_allocated(ptr) && !__book.is_tombstoned(ptr);
+  }
+
+  bool
+  is_temporal_block(byte *ptr)
+  {
+    return __book.is_temporal(ptr);
+  }
+
+  usize
+  available() const
+  {
+    if ( empty() ) return 0;
+    return __book.available();
+  }
+
+  usize
+  total() const
+  {
+    if ( empty() ) return 0;
+    return __book.__total();
+  }
+
+  // the caller has already checked the sheet
+  usize
+  ftotal() const
+  {
+    return __book.__total();
+  }
+
+  usize
+  used() const
+  {
+    return __book.used();
+  }
+
+  usize
+  tombstoned() const
+  {
+    return __book.tombstoned();
+  }
+
+  usize
+  allocated() const
+  {
+    return __kernel_memory.len - __guard_offset;
+  }
+
+  addr_t *
+  addr() const
+  {
+    return micron::ptr_cast<addr_t *>(__kernel_memory.ptr);
+  }
+
+  addr_t *
+  addr_end() const
+  {
+    return micron::ptr_cast<addr_t *>(__kernel_memory.ptr + __kernel_memory.len - __guard_offset);
+  }
+
+  bool
+  is_at(addr_t *_addr) const
+  {
+    return _addr >= addr() && _addr < addr_end();
+  }
+
+  void
+  reset(void)
+  {
+    __impl_release();
+  }
+
+#if defined(ABCMALLOC_DOCTOR_HELP)
+  template<class V>
+  void
+  __doctor_walk(V &v)
+  {
+    __book.__doctor_walk(v);
+  }
+#endif
+};
+
+template<u64 Sz>
+sheet<Sz>
+make_sheet(__arena *owner, usize req_size)
+{
+  return sheet<Sz>(owner, __get_kernel_chunk(req_size));
+}
+
+// tlsf sheets for small allocations
+
+template<u64 Sz> class tlsf_sheet
+{
+public:
+  constexpr static const u64 __size_class = Sz;      // used by tomb_for
+private:
+  using stack_page_list = __tlsf_list<micron::__chunk<byte>, __size_class, 64>;
+  micron::__chunk<byte> __kernel_memory;
+  stack_page_list __book;
+  usize __guard_offset;
+
+  // keep the range fields together for the sheet walker
+  friend struct __ins_probe;
+
+  inline __attribute__((always_inline)) void
+  __impl_release(void)
+  {
+    if ( !__kernel_memory.zero() ) {
+      __sheet_unregister(__kernel_memory.ptr, __kernel_memory.len);
+      __release_kernel_chunk(__kernel_memory);
+      __kernel_memory.ptr = nullptr;
+      __kernel_memory.len = 0;
+    }
+  }
+
+public:
+  ~tlsf_sheet() { __impl_release(); };
+
+  tlsf_sheet(void) = delete;
+
+  tlsf_sheet(__arena *owner, const micron::__chunk<byte> &mem) : __kernel_memory(mem), __book(mem), __guard_offset(0)
+  {
+    __sheet_register(owner, mem.ptr, mem.len);
+  }
+
+  tlsf_sheet(__arena *owner, const micron::__chunk<byte> &mem, usize offset)
+      : __kernel_memory(mem), __book(micron::__chunk<byte>{ mem.ptr, mem.len - offset }), __guard_offset(offset)
+  {
+    __sheet_register(owner, mem.ptr, mem.len);
+  }
+
+  tlsf_sheet(const tlsf_sheet &) = delete;
+
+  tlsf_sheet(tlsf_sheet &&o) noexcept
+      : __kernel_memory(micron::exchange(o.__kernel_memory, nullptr)), __book(micron::move(o.__book)),
+        __guard_offset(micron::exchange(o.__guard_offset, usize{}))
+  {
+  }
+
+  tlsf_sheet &operator=(const tlsf_sheet &) = delete;
+
+  tlsf_sheet &
+  operator=(tlsf_sheet &&o) noexcept
+  {
+    if ( this == &o ) return *this;
+    // WARNING: the previous mapping may already be gone
+    // discard the old cache with the sheet without walking it
+    this->~tlsf_sheet();
+    return *new (this) tlsf_sheet(micron::move(o));
+  }
+
+  bool
+  freeze(void)
+  {
+    return freeze(micron::prot_read);
+  }
+
+  bool
+  freeze(int prot)
+  {
+    return micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, prot) == 0;
+  }
+
+  void
+  release(void)
+  {
+    __impl_release();
+  }
+
+  bool
+  empty(void) const noexcept
+  {
+    return __kernel_memory.zero();
+  }
+
+  micron::__chunk<byte>
+  mark(usize mem_sz)
+  {
+    if ( empty() ) return { nullptr, 0 };
+    micron::__chunk<byte> _p = __book.allocate(mem_sz);
+    if ( _p.zero() or _p.invalid() ) return { nullptr, 0 };
+    return _p;
+  }
+
+  micron::__chunk<byte>
+  temporal_mark(usize mem_sz)
+  {
+    if ( empty() ) return { nullptr, 0 };
+    micron::__chunk<byte> _p = __book.temporal_allocate(mem_sz);
+    if ( _p.zero() or _p.invalid() ) return { nullptr, 0 };
+    return _p;
+  }
+
+  micron::__chunk<byte>
+  try_mark(usize mem_sz)
+  {
+    if ( empty() ) micron::abort();
+    micron::__chunk<byte> _p = __book.allocate(mem_sz);
+    if ( _p.zero() or _p.invalid() ) return { micron::numeric_limits<byte *>::max(), 0xFF };
+    return _p;
+  }
+
+  bool
+  try_unmark(micron::__chunk<byte> _p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p.zero() ) micron::abort();
+    auto r = __book.deallocate(_p);
+    if ( r == __flag_out_of_space ) return false;
+    if ( r == __flag_invalid or r == __flag_failure ) return false;
+    return true;
+  }
+
+  bool
+  try_tombstone(micron::__chunk<byte> _p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p.zero() ) micron::abort();
+    auto r = __book.tombstone(_p);
+    if ( r == __flag_out_of_space ) return false;
+    if ( r == __flag_invalid or r == __flag_failure ) return false;
+    return true;
+  }
+
+  bool
+  try_unmark_no_size(byte *_p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p == nullptr ) micron::abort();
+    __book.deallocate(_p);
+    return true;
+  }
+
+  bool
+  try_tombstone_no_size(byte *_p)
+  {
+    if ( empty() ) micron::abort();
+    if ( _p == nullptr ) micron::abort();
+    __book.tombstone(_p);
+    return true;
+  }
+
+  bool
+  find(byte *_p)
+  {
+    if ( !_p ) return false;
+    if ( empty() ) micron::abort();
+    return __book.is_allocated(_p) && !__book.is_tombstoned(_p);
+  }
+
+  usize
+  available() const
+  {
+    return empty() ? 0 : __book.available();
+  }
+
+  usize
+  total() const
+  {
+    return empty() ? 0 : __book.__total();
+  }
+
+  usize
+  ftotal() const
+  {
+    return __book.__total();
+  }
+
+  usize
+  used() const
+  {
+    return __book.used();
+  }
+
+  usize
+  tombstoned() const
+  {
+    return __book.tombstoned();
+  }
+
+  usize
+  allocated() const
+  {
+    return __kernel_memory.len - __guard_offset;
+  }
+
+  usize
+  block_size_of(byte *ptr) const
+  {
+    return __book.block_size(ptr);
+  }
+
+  // only a live block start counts
+  bool
+  is_block_allocated(byte *ptr) const
+  {
+    return __book.is_allocated(ptr) && !__book.is_tombstoned(ptr);
+  }
+
+  bool
+  is_temporal_block(byte *ptr)
+  {
+    return __book.is_temporal(ptr);
+  }
+
+  addr_t *
+  addr() const
+  {
+    return micron::ptr_cast<addr_t *>(__kernel_memory.ptr);
+  }
+
+  addr_t *
+  addr_end() const
+  {
+    return micron::ptr_cast<addr_t *>(__kernel_memory.ptr + __kernel_memory.len - __guard_offset);
+  }
+
+  bool
+  is_at(addr_t *_addr) const
+  {
+    return _addr >= addr() && _addr < addr_end();
+  }
+
+  void
+  reset(void)
+  {
+    __impl_release();
+  }
+
+#if defined(ABCMALLOC_DOCTOR_HELP)
+  template<class V>
+  void
+  __doctor_walk(V &v)
+  {
+    __book.__doctor_walk(v);
+  }
+#endif
+};
+
+template<u64 Sz>
+tlsf_sheet<Sz>
+make_tlsf_sheet(__arena *owner, usize req_size)
+{
+  return tlsf_sheet<Sz>(owner, __get_kernel_chunk(req_size));
+}
+
+};      // namespace abc
+
+#endif

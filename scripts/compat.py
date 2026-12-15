@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""check c linkage and ownership across translation units and run the allocator regressions"""
+
+import os
+import json
+import subprocess
+from prepare import BUILD, ROOT, prepare
+
+dest = BUILD / "compat"
+dest.mkdir(parents=True, exist_ok=True)
+
+
+def run(*args):
+    print(" ".join(map(str, args)), flush=True)
+    subprocess.run(args, check=True)
+
+
+def symbols(file):
+    rows = subprocess.check_output(["readelf", "-Ws", file], text=True).splitlines()
+    return {
+        (cols[7], cols[3], cols[4], cols[5])
+        for line in rows
+        if len(cols := line.split()) >= 8 and cols[6] != "UND"
+    }
+
+
+exports = set(
+    "malloc free calloc realloc aligned_alloc posix_memalign memalign valloc pvalloc __boot_abcmalloc".split()
+)
+cxx = os.environ.get("CXX", "g++")
+worker_policies = [
+    "-DFIBMALLOC_RUN_BATCH=1",
+    "-DFIBMALLOC_SUBTREE_RECLAIM=1",
+    "-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u",
+    "-DFIBMALLOC_RUN_HINT_COUNT=1024u",
+]
+run(
+    "gcc",
+    "-O2",
+    "-fno-builtin",
+    "-c",
+    ROOT / "tests/abi/c_caller.c",
+    "-o",
+    dest / "caller.o",
+)
+baseline = None
+for profile, backend, policies in [
+    ("abc", "abc", []),
+    ("fib", "fib", []),
+    ("fib-policies", "fib", worker_policies),
+]:
+    base = prepare(backend)
+    flags = [
+        "-std=c++23",
+        "-O2",
+        "-march=native",
+        "-w",
+        "-DMICRON_ABCMALLOC_STD=1",
+        "-I" + str(base),
+        "-I" + str((ROOT if backend == "fib" else BUILD / "reference") / "src"),
+    ]
+    objects = []
+    for name in ["provider", "second"]:
+        obj = dest / (profile + "-" + name + ".o")
+        run(
+            cxx,
+            *flags,
+            *policies,
+            "-fPIC",
+            "-c",
+            ROOT / ("tests/abi/" + name + ".cpp"),
+            "-o",
+            obj,
+        )
+        objects.append(obj)
+    exe = dest / profile
+    run(cxx, *objects, dest / "caller.o", "-pthread", "-o", exe)
+    run(exe)
+    library = dest / ("lib" + profile + ".so")
+    run(cxx, "-shared", *objects, "-pthread", "-o", library)
+    shared = dest / (profile + "-shared")
+    run(
+        "gcc",
+        dest / "caller.o",
+        "-L" + str(dest),
+        "-l" + profile,
+        "-Wl,-rpath,$ORIGIN",
+        "-o",
+        shared,
+    )
+    run(shared)
+    found = {s for s in symbols(exe) if s[0] in exports}
+    assert {s[0] for s in found} == exports, found
+    if baseline is not None:
+        assert found == baseline, (found, baseline)
+    baseline = found
+    assert {s for s in symbols(library) if s[0] in exports} == found
+    sections = subprocess.check_output(["readelf", "-SW", exe], text=True)
+    expected = ".micron." + ("fibmalloc" if backend == "fib" else "abcmalloc")
+    assert (
+        expected in sections
+        and (".micron.abcmalloc" if backend == "fib" else ".micron.fibmalloc")
+        not in sections
+    )
+    if backend == "fib":
+        for binary in (exe, library):
+            output = subprocess.check_output(["readelf", "-SW", binary], text=True)
+            geometry = next(
+                s.split(".micron.fibmalloc ", 1)[1]
+                for s in output.splitlines()
+                if ".micron.fibmalloc " in s
+            )
+            assert "A" in geometry.split()[5] and "W" not in geometry.split()[5]
+            assert ".micron.fibmalloc.roots " in output
+    for guard in ["ABCMALLOC_DISABLE", "__micron_sanitizer_owns_heap"]:
+        obj = dest / (profile + "-" + guard + ".o")
+        run(
+            cxx,
+            *flags,
+            *policies,
+            "-D" + guard,
+            "-c",
+            ROOT / "tests/abi/provider.cpp",
+            "-o",
+            obj,
+        )
+        assert not {s[0] for s in symbols(obj)}.intersection(
+            exports - {"__boot_abcmalloc"}
+        )
+for name, defs in [
+    ("tree", []),
+    ("tree", ["-DFIBMALLOC_GUARD_PAGES=0"]),
+    ("tree", ["-DFIBMALLOC_GUARD_PAGES=1", "-DMICRON_NO_SIMD"]),
+    ("descriptor", []),
+    ("descriptor", worker_policies),
+    ("reuse", []),
+    ("reuse", ["-DFIBMALLOC_RUN_HINT_COUNT=1"]),
+    ("reuse", worker_policies),
+    ("remote_poll", []),
+    ("queue", []),
+    ("legacy", ["-DFIBMALLOC_LEGACY_SHEETS"]),
+    ("temporal", ["-DFIBMALLOC_WORKERS=1"]),
+    ("temporal", [*worker_policies, "-DFIBMALLOC_WORKERS=1"]),
+    ("temporal", ["-DFIBMALLOC_WORKERS=1", "-DMICRON_ABC_REDZONE=true"]),
+    ("reclaim", []),
+    ("reclaim", ["-DFIBMALLOC_CLASS_DEMAND={0,128}"]),
+    ("reclaim", [*worker_policies, "-DFIBMALLOC_CLASS_DEMAND={0,128}"]),
+    (
+        "subtree",
+        ["-DFIBMALLOC_BYTES_PER_WORKER=1048576", "-DFIBMALLOC_SUBTREE_RECLAIM=0"],
+    ),
+    ("subtree", [*worker_policies, "-DFIBMALLOC_BYTES_PER_WORKER=1048576"]),
+    ("run_batch", worker_policies),
+    ("retention", ["-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=1"]),
+    (
+        "retention",
+        [
+            "-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=6291456u",
+            "-DFIBMALLOC_RUN_BATCH=1",
+            "-DFIBMALLOC_SUBTREE_RECLAIM=1",
+        ],
+    ),
+    ("spare", []),
+    ("spare", ["-DMICRON_ABC_VA_RESERVE_SIZE=2097152U"]),
+    ("worker_failure", ["-DFIBMALLOC_WORKERS=1"]),
+    (
+        "workers",
+        [
+            "-DFIBMALLOC_CLASS_DEMAND={0,1536}",
+            "-DFIBMALLOC_BYTES_PER_WORKER=1048576",
+            "-DMICRON_ABC_VA_RESERVE_SIZE=2097152U",
+        ],
+    ),
+]:
+    exe = dest / (name + str(len(defs)))
+    run(
+        cxx,
+        *flags,
+        "-DABCMALLOC_DISABLE",
+        *defs,
+        ROOT / ("tests/fib/" + name + ".cpp"),
+        "-pthread",
+        "-o",
+        exe,
+    )
+    run(exe)
+
+exe = dest / "resource-failure"
+run(
+    cxx,
+    *flags,
+    "-fno-builtin",
+    "-DMICRON_ABC_VA_RESERVE_SIZE=2097152U",
+    ROOT / "tests/fib/failure.cpp",
+    "-pthread",
+    "-o",
+    exe,
+)
+run(exe)
+
+exe = dest / "stable-id-teardown"
+run(
+    cxx,
+    *flags,
+    "-DABCMALLOC_DISABLE",
+    ROOT / "tests/fib/teardown.cpp",
+    "-pthread",
+    "-o",
+    exe,
+)
+run(exe)
+checks = [
+    "pinned C caller and two C++ translation units",
+    "identical C ELF symbol names, bindings and visibility",
+    "same C object linked to both shared libraries",
+    "C allocations resolve to linked provider across translation units",
+    "native ELF descriptor and allocator exclusivity",
+    "read-only ELF geometry in executable and shared library",
+    "descriptor offsets resolve live and freed slots",
+    "policy build preserves C linkage, weak ELF exports and descriptor offsets",
+    "selective reclaim protects a queued live grant, a quarantined run and configured class demand",
+    "run-local batch reservations remain invisible until allocation and survive remote overflow and freeze",
+    "retention budgets round down to whole backings and release idle windows at worker exit and explicit relinquish",
+    "1-, 256- and 1024-entry run hint tables validate slot boundaries, liveness and window eviction",
+    "ordinary polls bound shallow rings and service backlogs and overflow",
+    "full remote queues across counter wrap",
+    "legacy sheet lookup after address reuse and temporal capacity and retirement accounting",
+    "temporal grants survive worker handoff, remote backlogs, freeze and redzone resizing",
+    "large-rank pressure reclaims dead runs and preserves a queued live slot",
+    "large-rank pressure preserves explicitly provisioned slot classes",
+    "trim reuses prefaulted backing and releases it on relinquish and worker exit",
+    "backing reuse also works outside a one-window virtual reservation",
+    "disabled interposition",
+    "sanitizer-owned heap",
+    "four guarded forest prefixes",
+    "four unguarded forest prefixes",
+    "scalar tree initialization and free-list invariants",
+    "legacy sheet moves preserve ownership and release the previous mapping",
+    "worker prefault and remote overflow",
+    "foreign freeze and relinquish",
+    "failed C and C++ realloc preserve original storage",
+    "failed worker extension preserves remote free and retries",
+    "stable ID full-payload random teardown",
+]
+(dest / "report.json").write_text(
+    json.dumps([dict(test=name, passed=True) for name in checks], indent=2) + "\n"
+)
