@@ -25,6 +25,7 @@
 #include "tapi.hpp"
 #include <micron/type_traits.hpp>
 #include <micron/types.hpp>
+#include <errno.h>
 
 #if !defined(ABCMALLOC_DISABLE) && !defined(__micron_sanitizer_owns_heap)
 
@@ -35,19 +36,27 @@
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
 malloc(usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::alloc(size));
+  // glibc returns a unique pointer for a zero-size request
+  void *ptr = reinterpret_cast<void *>(abc::alloc(size == 0 ? 1 : size));
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 calloc(usize num, usize size) noexcept
 {
-  return abc::calloc(num, size);
+  // glibc returns a unique pointer when either argument is zero
+  void *ptr = (num == 0 || size == 0) ? abc::calloc(1, 1) : abc::calloc(num, size);
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 realloc(void *ptr, usize size) noexcept
 {
-  if ( !ptr ) return reinterpret_cast<void *>(abc::alloc(size));
+  if ( !ptr ) return malloc(size);
   if ( size == 0 ) {
     abc::free(ptr);
     return nullptr;
@@ -63,7 +72,10 @@ realloc(void *ptr, usize size) noexcept
 
   byte *new_block = abc::alloc(size);
   if ( !new_block ) [[unlikely]]
+  {
+    errno = ENOMEM;
     return nullptr;      // the old grant is still live
+  }
 
   const usize copy_size = old_size < size ? old_size : size;
   if ( copy_size != 0 ) micron::memcpy(new_block, old, copy_size);
@@ -86,7 +98,10 @@ free(void *ptr) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 aligned_alloc(usize alignment, usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  void *ptr = reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
@@ -108,20 +123,29 @@ posix_memalign(void **out, usize alignment, usize size) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 memalign(usize alignment, usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  void *ptr = reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 valloc(usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, size).ptr);
+  void *ptr = reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, size).ptr);
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 pvalloc(usize size) noexcept
 {
   const usize rounded = (size + abc::__system_pagesize - 1) & ~(abc::__system_pagesize - 1);
-  return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, rounded).ptr);
+  void *ptr = reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, rounded).ptr);
+  if ( ptr == nullptr ) [[unlikely]]
+    errno = ENOMEM;
+  return ptr;
 }
 
 #undef __MICRON_C_ALLOC_INTERPOSE
