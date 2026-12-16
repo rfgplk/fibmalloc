@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "fibmalloc"
 DEFAULT = ROOT / ".build/standalone"
-MICRON = "e9d603dae6c27f52ae223e9c85fdaf2657fd4b0f"
+MICRON = "b0a8e79867e2974f406c44ce04318a7e9d2af65b"
 MICRON_URL = "https://github.com/rfgplk/micron.cpp.git"
 
 
