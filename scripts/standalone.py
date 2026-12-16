@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -69,6 +70,8 @@ def libraries(stage):
     cxx = shlex.split(os.environ.get("CXX", "g++"))
     flags = shlex.split(os.environ.get("CXXFLAGS", ""))
     obj = lib / f"{NAME}.o"
+    # a glibc malloc replacement that uses TLS must use the initial-exec model
+    tls = ["-ftls-model=initial-exec"] if sys.platform.startswith("linux") else []
     source = f"""#include <{NAME}.hpp>
 #if defined(ABCMALLOC_DISABLE) || defined(__micron_sanitizer_owns_heap)
 #error "the standalone libraries require the C allocation functions"
@@ -77,7 +80,7 @@ def libraries(stage):
     subprocess.run(
         [
             *cxx, "-std=c++23", "-O2", "-I", stage / "include", *flags,
-            "-pthread", "-fPIC", "-fno-builtin", "-x", "c++", "-c", "-", "-o", obj,
+            "-pthread", "-fPIC", "-fno-builtin", *tls, "-x", "c++", "-c", "-", "-o", obj,
         ],
         input=source,
         text=True,
