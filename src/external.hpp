@@ -4,6 +4,7 @@
 // See LICENSE for details.
 #pragma once
 
+#include <micron/atomic/atomic.hpp>
 #include <micron/atomic/flag.hpp>
 #include <micron/memory/mman.hpp>
 #include <micron/numerics.hpp>
@@ -30,7 +31,8 @@ struct __external_page {
 
 inline micron::atomic_flag __external_lock{};
 inline __external_page *__external_pages = nullptr;
-inline usize __external_count = 0;
+// writers hold __external_guard. Readers can skip the list only while it is empty.
+inline micron::atomic_token<usize> __external_count{ 0 };
 
 class __external_guard
 {
@@ -118,7 +120,7 @@ __external_register_slow(byte *base, usize len, external_provenance provenance, 
 
   *vacant = { base, len, provenance };
   ++vacant_page->used;
-  ++__external_count;
+  __external_count.store(__external_count.get(micron::memory_order_relaxed) + 1, micron::memory_order_release);
   return true;
 }
 
@@ -130,12 +132,12 @@ register_external(byte *base, usize len, external_provenance provenance = extern
   if ( !__external_bounds(base, len, lo, hi) ) return false;
 
   __external_guard guard;
-  if ( __external_count == 0 && __external_pages ) {
+  if ( !__external_count.get(micron::memory_order_relaxed) && __external_pages ) {
     __external_page *page = __external_pages;
     page->ranges[0] = { base, len, provenance };
     page->used = 1;
     page->high_water = 1;
-    __external_count = 1;
+    __external_count.store(1, micron::memory_order_release);
     return true;
   }
   return __external_register_slow(base, len, provenance, lo, hi);
@@ -151,7 +153,7 @@ __external_unregister_slow(byte *base, usize len) noexcept
       if ( range.len != len ) return false;
       range = { nullptr, 0, external_provenance::none };
       --page->used;
-      --__external_count;
+      __external_count.store(__external_count.get(micron::memory_order_relaxed) - 1, micron::memory_order_release);
       if ( i + 1 == page->high_water )
         while ( page->high_water && page->ranges[page->high_water - 1].base == nullptr ) --page->high_water;
       return true;
@@ -171,7 +173,7 @@ unregister_external(byte *base, usize len) noexcept
     if ( range.len != len ) return false;
     range = { nullptr, 0, external_provenance::none };
     --page->used;
-    --__external_count;
+    __external_count.store(__external_count.get(micron::memory_order_relaxed) - 1, micron::memory_order_release);
     if ( page->high_water == 1 ) page->high_water = 0;
     return true;
   }
@@ -181,7 +183,7 @@ unregister_external(byte *base, usize len) noexcept
 [[nodiscard, gnu::cold]] inline bool
 external_is_present(const byte *base) noexcept
 {
-  if ( base == nullptr ) return false;
+  if ( !base || !__external_count.get(micron::memory_order_acquire) ) return false;
   __external_guard guard;
   for ( const __external_page *page = __external_pages; page; page = page->next )
     for ( usize i = 0; i < page->high_water; ++i )
@@ -192,7 +194,7 @@ external_is_present(const byte *base) noexcept
 [[nodiscard, gnu::cold]] inline bool
 external_within(const byte *address) noexcept
 {
-  if ( address == nullptr ) return false;
+  if ( !address || !__external_count.get(micron::memory_order_acquire) ) return false;
   const uintptr_t target = reinterpret_cast<uintptr_t>(address);
   __external_guard guard;
   for ( const __external_page *page = __external_pages; page; page = page->next ) {
@@ -209,7 +211,7 @@ external_within(const byte *address) noexcept
 [[nodiscard, gnu::cold]] inline usize
 external_query_size(const byte *base) noexcept
 {
-  if ( base == nullptr ) return 0;
+  if ( !base || !__external_count.get(micron::memory_order_acquire) ) return 0;
   __external_guard guard;
   for ( const __external_page *page = __external_pages; page; page = page->next )
     for ( usize i = 0; i < page->high_water; ++i )
@@ -220,7 +222,7 @@ external_query_size(const byte *base) noexcept
 [[nodiscard, gnu::cold]] inline external_provenance
 external_query_provenance(const byte *base) noexcept
 {
-  if ( base == nullptr ) return external_provenance::none;
+  if ( !base || !__external_count.get(micron::memory_order_acquire) ) return external_provenance::none;
   __external_guard guard;
   for ( const __external_page *page = __external_pages; page; page = page->next )
     for ( usize i = 0; i < page->high_water; ++i )

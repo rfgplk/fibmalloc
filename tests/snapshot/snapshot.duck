@@ -1,5 +1,6 @@
 # scripts/compat.py runs the full policy matrix and checks the ELF sections.
 build tests/snapshot/descriptor.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/external.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot
 build tests/snapshot/legacy.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -o bin/snapshot
 build tests/snapshot/queue.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
