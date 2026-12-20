@@ -1,0 +1,2 @@
+# The original fuzz programs exit zero. scripts/check.py grades them.
+build tests/fuzz --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests -o bin/fuzz

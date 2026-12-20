@@ -4,9 +4,9 @@
 import os
 import json
 import subprocess
-from prepare import BUILD, ROOT, prepare
+from prepare import BIN, BUILD, ROOT, prepare
 
-dest = BUILD / "compat"
+dest = BIN / "compat"
 dest.mkdir(parents=True, exist_ok=True)
 
 
@@ -39,7 +39,7 @@ run(
     "-O2",
     "-fno-builtin",
     "-c",
-    ROOT / "tests/abi/c_caller.c",
+    ROOT / "tests/smoke/abi/c_caller.c",
     "-o",
     dest / "caller.o",
 )
@@ -68,7 +68,7 @@ for profile, backend, policies in [
             *policies,
             "-fPIC",
             "-c",
-            ROOT / ("tests/abi/" + name + ".cpp"),
+            ROOT / ("tests/smoke/abi/" + name + ".cpp"),
             "-o",
             obj,
         )
@@ -120,7 +120,7 @@ for profile, backend, policies in [
             *policies,
             "-D" + guard,
             "-c",
-            ROOT / "tests/abi/provider.cpp",
+            ROOT / "tests/smoke/abi/provider.cpp",
             "-o",
             obj,
         )
@@ -178,7 +178,7 @@ for name, defs in [
         *flags,
         "-DABCMALLOC_DISABLE",
         *defs,
-        ROOT / ("tests/fib/" + name + ".cpp"),
+        ROOT / ("tests/snapshot/" + name + ".cpp"),
         "-pthread",
         "-o",
         exe,
@@ -191,7 +191,7 @@ run(
     *flags,
     "-fno-builtin",
     "-DMICRON_ABC_VA_RESERVE_SIZE=2097152U",
-    ROOT / "tests/fib/failure.cpp",
+    ROOT / "tests/snapshot/failure.cpp",
     "-pthread",
     "-o",
     exe,
@@ -203,7 +203,7 @@ run(
     cxx,
     *flags,
     "-DABCMALLOC_DISABLE",
-    ROOT / "tests/fib/teardown.cpp",
+    ROOT / "tests/snapshot/teardown.cpp",
     "-pthread",
     "-o",
     exe,

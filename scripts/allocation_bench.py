@@ -1,20 +1,16 @@
-#!/usr/bin/env python3
-"""run each size in a fresh process pinned to one cpu"""
+"""Capture and validate fresh-process warm, fragmented and packed allocation sweeps."""
 
-import argparse
-import hashlib
 import json
 import os
 import platform
-import re
-import shutil
 import signal
 import subprocess
+import sys
 from datetime import UTC, datetime
-from pathlib import Path
+from statistics import median
 
-from bench import build, cpu_model, cpus
-from prepare import ABC, BUILD, MICRON, ROOT, header_digest
+from bench import MICRON_PROFILES, cpu_model, process_env, rotate, sha256
+from prepare import ABC, MICRON, ROOT
 
 # combine the fixed sizes from both allocation sweeps
 SIZES = (
@@ -39,34 +35,6 @@ CASES = {str(size): (size, 0) for size in SIZES} | {
     "aligned4k": (4096, 4096),
     "aligned64k": (65536, 65536),
 }
-MICRON_PROFILES = {
-    "abc": ("abc", False),
-    "fib": ("fib", False),
-    "fib-provisioned": ("fib", True),
-}
-PEERS = {
-    "glibc": ("libc.so.6", ("malloc", "posix_memalign", "free", "malloc_usable_size")),
-    "mimalloc": (
-        "libmimalloc.so.2",
-        ("mi_malloc", "mi_malloc_aligned", "mi_free", "mi_usable_size"),
-    ),
-    "jemalloc": ("libjemalloc.so.2", ("mallocx", "dallocx", "sallocx")),
-    "tcmalloc": (
-        "libtcmalloc.so.4",
-        ("tc_malloc", "tc_memalign", "tc_free", "tc_malloc_size"),
-    ),
-    "tbbmalloc": (
-        "libtbbmalloc.so.2",
-        (
-            "scalable_malloc",
-            "scalable_aligned_malloc",
-            "scalable_free",
-            "scalable_aligned_free",
-            "scalable_msize",
-        ),
-    ),
-}
-PROFILES = (*MICRON_PROFILES, *PEERS)
 MODES = ("hot", "fragmented", "packed")
 PERCENTILES = (
     "min",
@@ -83,85 +51,14 @@ PERCENTILES = (
 )
 
 
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def write_report(destination, report):
     temp = destination.with_suffix(".tmp")
     temp.write_text(json.dumps(report, separators=(",", ":"), allow_nan=False) + "\n")
     temp.replace(destination)
 
 
-def process_env():
-    env = os.environ.copy()
-    for key in ("LD_PRELOAD", "LD_AUDIT", "LD_DEBUG", "LD_DEBUG_OUTPUT"):
-        env.pop(key, None)
-    env["LD_BIND_NOW"] = "1"
-    return env
-
-
-def build_peer(profile, cpu, env):
-    soname, symbols = PEERS[profile]
-    exe = BUILD / "bench" / ("allocation_profile-" + profile)
-    command = [
-        os.environ.get("CXX", "g++"),
-        "-std=c++23",
-        "-O3",
-        "-march=native",
-        "-pthread",
-        "-DFIBMALLOC_PROFILE_" + profile.upper(),
-        str(ROOT / "benches/allocation_profile.cpp"),
-        "-Wl,--no-as-needed",
-        "-lstdc++",
-        "-lc",
-        "-Wl,--as-needed",
-        *([] if profile == "glibc" else ["-l:" + soname]),
-        "-o",
-        str(exe),
-    ]
-    subprocess.run(command, check=True)
-    probe = subprocess.run(
-        [exe, "hot", "16", "0", str(cpu), "1", "4096"],
-        env={**env, "LD_DEBUG": "bindings"},
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    pattern = rf"binding file {re.escape(str(exe))} \[\d+\] to (.+?) \[\d+\]: normal symbol `([^']+)'"
-    bindings = {
-        symbol: Path(lib).resolve(strict=True)
-        for lib, symbol in re.findall(pattern, probe.stderr)
-        if symbol in symbols
-    }
-    if bindings.keys() != set(symbols) or len(set(bindings.values())) != 1:
-        raise RuntimeError(
-            f"{exe}: allocator symbols bind to unexpected libraries: {bindings}"
-        )
-    provider = next(iter(bindings.values()))
-    dynamic = subprocess.check_output(["readelf", "-d", provider], text=True)
-    if not re.search(r"\(SONAME\).*\[" + re.escape(soname) + r"\]", dynamic):
-        raise RuntimeError(f"{exe}: expected {soname}, found {provider}")
-    package = None
-    if shutil.which("rpm"):
-        query = subprocess.run(
-            ["rpm", "-qf", str(provider)], text=True, capture_output=True, check=False
-        )
-        if query.returncode == 0:
-            package = query.stdout.strip()
-    return exe, {
-        "command": command,
-        "sha256": sha256(exe),
-        "library": str(provider),
-        "library_sha256": sha256(provider),
-        "soname": soname,
-        "package": package,
-        "verified_symbols": list(symbols),
-    }
-
-
-def capture(exe, profile, mode, case, cpu, budget, env):
+def capture(driver, profile, mode, case, cpu, budget, timeout):
+    exe, env, _ = driver
     argv = [
         str(exe),
         mode,
@@ -173,7 +70,7 @@ def capture(exe, profile, mode, case, cpu, budget, env):
     ]
     try:
         output = subprocess.run(
-            argv, env=env, capture_output=True, check=True, text=True, timeout=180
+            argv, env=env, capture_output=True, check=True, text=True, timeout=timeout
         )
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
@@ -206,12 +103,12 @@ def capture(exe, profile, mode, case, cpu, budget, env):
         "packed": (("start", "boot", "half", "packed", "released"), ("half", "packed")),
     }
     memory, latency = phases[mode]
-    if profile in PEERS:
+    if profile not in MICRON_PROFILES:
         memory = tuple(phase for phase in memory if phase != "boot")
     for sample in data["memory"].values():
-        if (sample["backing_bytes"] is None) != (profile in PEERS) or sample[
-            "granted_bytes"
-        ] < sample["requested_bytes"]:
+        if (sample["backing_bytes"] is None) != (
+            profile not in MICRON_PROFILES
+        ) or sample["granted_bytes"] < sample["requested_bytes"]:
             raise ValueError(f"{argv}: inconsistent usable size or backing")
     if set(data["memory"]) != set(memory) or set(data["latency"]) != set(latency):
         raise ValueError(f"{argv}: incomplete measurements")
@@ -243,58 +140,24 @@ def check_live_set(runs, request, budget):
             raise ValueError(f"mismatched live payload for request {request}: {sample}")
 
 
-def capture_cell(binaries, order, case, cpu, budget, env):
+def capture_cell(binaries, order, case, cpu, budget, timeout):
     runs = {profile: {} for profile in binaries}
     for mode in MODES:
         for profile in order:
             runs[profile][mode] = capture(
-                binaries[profile], profile, mode, case, cpu, budget, env
+                binaries[profile], profile, mode, case, cpu, budget, timeout
             )
     for levels in runs.values():
         check_live_set(levels, case["size_bytes"], budget)
     return runs
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--case",
-        action="append",
-        choices=CASES,
-        help="repeat to select individual sizes",
-    )
-    parser.add_argument("--blocks", type=int, default=len(PROFILES))
-    parser.add_argument(
-        "--peers",
-        nargs="*",
-        choices=PEERS,
-        default=list(PEERS),
-        help="external allocators to compare alongside the three micron builds (default: all)",
-    )
-    parser.add_argument("--samples", type=int, default=1_000_000)
-    parser.add_argument(
-        "--large-samples",
-        type=int,
-        default=100_000,
-        help="per-call sample cap from 256 KiB",
-    )
-    parser.add_argument(
-        "--budget-mib", type=int, default=32, choices=range(1, 65), metavar="1..64"
-    )
-    parser.add_argument("--cpu", type=int)
-    parser.add_argument(
-        "--out", type=Path, default=BUILD / "allocation-profile/raw.json"
-    )
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="reuse the completed cells of the same capture",
-    )
-    args = parser.parse_args()
-    if platform.machine() != "x86_64":
-        parser.error("this suite uses the x86-64 timestamp counter")
-    if args.blocks < 1 or not 1 <= args.samples <= 4_000_000 or args.large_samples < 1:
-        parser.error("invalid block or sample count")
+def allocations(suite):
+    args = suite.args
+    profiles = suite.profiles(both=True)
+    blocks = args.blocks or len(profiles)
+    destination = args.capture or suite.logs / "allocation-profile.json"
+    cpu = args.cpu
     requested_cases = set(args.case or CASES)
     cases = [
         {
@@ -308,50 +171,24 @@ def main():
         for name, (size, alignment) in sorted(CASES.items(), key=lambda item: item[1])
         if name in requested_cases
     ]
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     old = (
-        json.loads(args.out.read_text()) if args.resume and args.out.is_file() else None
+        json.loads(destination.read_text())
+        if args.resume and destination.is_file()
+        else None
     )
-    cpu = args.cpu
-    if cpu is None:
-        cpu = old["experiment"]["cpu"] if old else cpus()[0]
-    if cpu not in os.sched_getaffinity(0):
-        parser.error(f"CPU {cpu} is outside the current affinity mask")
-
-    binaries = {}
-    builds = {}
-    peers = [p for p in PEERS if p in args.peers]
+    binaries = {p: suite.driver("allocation_profile", p) for p in profiles}
+    builds = {p: driver[2] for p, driver in binaries.items()}
     env = process_env()
-    for profile, (backend, provisioned) in MICRON_PROFILES.items():
-        commands = []
-        executable = build(
-            backend, False, provisioned, "allocation_profile", commands=commands
-        )
-        sections = subprocess.check_output(["readelf", "-SW", executable], text=True)
-        expected = "abcmalloc" if backend == "abc" else "fibmalloc"
-        other = "fibmalloc" if backend == "abc" else "abcmalloc"
-        if f".micron.{expected} " not in sections or f".micron.{other} " in sections:
-            raise RuntimeError(f"{executable}: unexpected allocator descriptor")
-        binaries[profile] = executable
-        builds[profile] = {
-            "command": commands[0],
-            "sha256": sha256(executable),
-            "headers": header_digest(backend),
-        }
-    for profile in peers:
-        binaries[profile], builds[profile] = build_peer(profile, cpu, env)
-
     experiment = {
         "cpu": cpu,
         "cases": cases,
-        "blocks": args.blocks,
+        "blocks": blocks,
         "budget_bytes": args.budget_mib << 20,
         "cpu_model": cpu_model(),
         "kernel": platform.release(),
         "machine": platform.machine(),
-        "compiler": subprocess.check_output(
-            [os.environ.get("CXX", "g++"), "--version"], text=True
-        ).splitlines()[0],
+        "compiler": builds["fib"]["compiler"],
         "pinned": {"abcmalloc": ABC, "micron": MICRON},
         "builds": builds,
         "allocator_environment": {
@@ -372,17 +209,16 @@ def main():
             str(path.relative_to(ROOT)): sha256(path)
             for path in (
                 ROOT / "benches/allocation_profile.cpp",
-                ROOT / "benches/allocation_provider.hpp",
+                ROOT / "benches/vs/allocation_provider.hpp",
                 ROOT / "benches/bench_common.hpp",
             )
         },
     }
-    if len(peers) != len(PEERS):
-        experiment["peers"] = peers
-    if old and (old["schema"] != 2 or old["experiment"] != experiment):
-        parser.error("the saved experiment has different settings or builds")
+    experiment["peers"] = [p for p in profiles if p not in MICRON_PROFILES]
+    if old and (old["schema"] != 3 or old["experiment"] != experiment):
+        raise ValueError("the saved experiment has different settings or builds")
     report = old or {
-        "schema": 2,
+        "schema": 3,
         "experiment": experiment,
         "date_utc": datetime.now(UTC).isoformat(),
         "loadavg": list(os.getloadavg()),
@@ -397,51 +233,148 @@ def main():
         resumptions += 1
 
     # the guard can pause the entire process group under memory pressure
-    signal.signal(signal.SIGCONT, resumed)
-    print(
-        f"CPU {cpu}, {len(cases)} cases, {args.blocks} blocks, {len(order)} builds",
-        flush=True,
-    )
-    for block in range(args.blocks):
-        for index, case in enumerate(cases):
-            key = (block, case["name"])
-            if key in done:
-                continue
-            start = (block + index) % len(order)
-            cycle = order[::-1] if index % 2 else order
-            profiles = cycle[start:] + cycle[:start]
-            retries = 0
-            while True:
-                before = resumptions
-                try:
-                    runs = capture_cell(
-                        binaries, profiles, case, cpu, experiment["budget_bytes"], env
-                    )
-                except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+    previous = signal.signal(signal.SIGCONT, resumed)
+    try:
+        print(
+            f"CPU {cpu}, {len(cases)} cases, {blocks} blocks, {len(order)} builds",
+            file=sys.stderr,
+            flush=True,
+        )
+        for block in range(blocks):
+            for index, case in enumerate(cases):
+                key = (block, case["name"])
+                if key in done:
+                    continue
+                cycle = order[::-1] if index % 2 else order
+                sequence = rotate(cycle, block + index)
+                retries = 0
+                while True:
+                    before = resumptions
+                    try:
+                        runs = capture_cell(
+                            binaries,
+                            sequence,
+                            case,
+                            cpu,
+                            experiment["budget_bytes"],
+                            args.timeout,
+                        )
+                    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+                        if before == resumptions:
+                            raise
                     if before == resumptions:
-                        raise
-                if before == resumptions:
-                    break
-                retries += 1
+                        break
+                    retries += 1
+                    print(
+                        f"Process group resumed, repeating block {block + 1} · {case['name']}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                row = {
+                    "block": block,
+                    "case": case["name"],
+                    "order": sequence,
+                    "runs": runs,
+                }
+                if retries:
+                    row["discarded_after_resume"] = retries
+                report["rows"].append(row)
+                write_report(destination, report)
                 print(
-                    f"Process group resumed, repeating block {block + 1} · {case['name']}",
+                    f"{len(report['rows'])}/{blocks * len(cases)} block {block + 1} · {case['name']}",
+                    file=sys.stderr,
                     flush=True,
                 )
-            row = {
-                "block": block,
-                "case": case["name"],
-                "order": profiles,
-                "runs": runs,
-            }
-            if retries:
-                row["discarded_after_resume"] = retries
-            report["rows"].append(row)
-            write_report(args.out, report)
-            print(
-                f"{len(report['rows'])}/{args.blocks * len(cases)} block {block + 1} · {case['name']}",
-                flush=True,
+    finally:
+        signal.signal(signal.SIGCONT, previous)
+
+    for case in cases:
+        cells = [r for r in report["rows"] if r["case"] == case["name"]]
+        for profile in profiles:
+            runs = [row["runs"][profile] for row in cells]
+            warm = [run["hot"] for run in runs]
+            cold = [run["fragmented"] for run in runs]
+            if profile in MICRON_PROFILES:
+                boots = [r["memory"]["boot"] for r in cold]
+                yield suite.record(
+                    "allocations",
+                    "explicit worker boot, N in bytes",
+                    case["name"],
+                    profile,
+                    case["size_bytes"],
+                    {
+                        "boot ns": median(
+                            m["ticks"] * r["clock"]["ns_per_tick"]
+                            for m, r in zip(boots, cold, strict=True)
+                        ),
+                        "faults": median(m["minor_faults"] for m in boots),
+                        "RSS KiB": median(m["rss_kib"] for m in boots),
+                    },
+                    blocks=blocks,
+                )
+            for label in ("alloc", "free", "roundtrip"):
+
+                def ns(percentile, warm=warm, label=label):
+                    values = [
+                        w["latency"][label][percentile] * w["clock"]["ns_per_tick"]
+                        for w in warm
+                        if w["latency"][label][percentile] is not None
+                    ]
+                    return median(values) if values else None
+
+                metrics = {
+                    "samples": case["warm_samples"],
+                    "p50 ns": ns("p50"),
+                    "p99.9 ns": ns("p999"),
+                }
+                if label == "roundtrip":
+                    metrics["ns/op"] = median(
+                        w["roundtrip"]["elapsed_ns"] / w["roundtrip"]["samples"]
+                        for w in warm
+                    )
+                    cycles = [
+                        m["core_cycles"]
+                        * m["enabled_ns"]
+                        / (m["running_ns"] * m["samples"])
+                        for w in warm
+                        if not (m := w["roundtrip"])["perf_errno"]
+                        and m["running_ns"]
+                        and m["running_ns"] >= 0.99 * m["enabled_ns"]
+                        and m["core_cycles"] > 0
+                    ]
+                    metrics["cyc/op"] = median(cycles) if cycles else None
+                yield suite.record(
+                    "allocations",
+                    "warm " + label + ", N in bytes",
+                    case["name"],
+                    profile,
+                    case["size_bytes"],
+                    metrics,
+                    blocks=blocks,
+                    build=builds[profile],
+                )
+            peak = median(
+                max(max(m["rss_kib"], m["peak_rss_kib"]) for m in r["memory"].values())
+                for r in cold
             )
-
-
-if __name__ == "__main__":
-    main()
+            full = [r["memory"]["full"] for r in cold]
+            yield suite.record(
+                "allocations",
+                "cold fill and fragmented refill, N in bytes",
+                case["name"],
+                profile,
+                case["size_bytes"],
+                {
+                    "live": full[0]["live_objects"],
+                    "p50 ns": median(
+                        r["latency"]["full"]["p50"] * r["clock"]["ns_per_tick"]
+                        for r in cold
+                    ),
+                    "faults": median(r["minor_faults"] for r in full),
+                    "peak KiB": peak,
+                    "end KiB": median(r["memory"]["released"]["rss_kib"] for r in cold),
+                },
+                blocks=blocks,
+                build=builds[profile],
+                runs=runs,
+            )

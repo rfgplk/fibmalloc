@@ -4,7 +4,7 @@
 import json
 from pathlib import Path
 import subprocess
-from prepare import BUILD, ROOT, prepare
+from prepare import BIN, ROOT, prepare
 
 tree = prepare("fib")
 targets = [
@@ -31,8 +31,8 @@ targets = [
         ["qemu-aarch64-static"],
     ),
 ]
-dest = BUILD / "freestanding"
-dest.mkdir(exist_ok=True)
+dest = BIN / "freestanding"
+dest.mkdir(parents=True, exist_ok=True)
 report = []
 policies = [
     "-DFIBMALLOC_RUN_BATCH=1",
@@ -61,7 +61,7 @@ for name, cxx, flags, start, emu in targets + [
             "-DMICRON_ABCMALLOC_STD=1",
             "-I" + str(tree),
             *flags,
-            str(ROOT / "tests/abi/freestanding.cpp"),
+            str(ROOT / "tests/smoke/abi/freestanding.cpp"),
             str(tree / "start" / start),
             str(tree / "start/start.cpp"),
             "-lgcc",

@@ -1,0 +1,11 @@
+# Prepare .build/fib with scripts/prepare.py before building.
+# The Python runner selects these same commands with --duck.
+build benches/fib_tree.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches fib_tree-fib
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches fib_workloads-fib
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_BENCH_C -i .build/fib -i src -o bin/benches fib_workloads-fib-c
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches fib_workloads-fib-hpc
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_BENCH_C --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches fib_workloads-fib-c-hpc
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches allocation_profile-fib
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches allocation_profile-fib-hpc
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches fib_growth-fib
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches fib_growth-fib-hpc

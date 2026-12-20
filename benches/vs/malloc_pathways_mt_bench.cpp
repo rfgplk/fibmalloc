@@ -1,8 +1,8 @@
 // use pthreads to coordinate workers and call the selected allocator directly
 #define ABCMALLOC_DISABLE 1
 
-#include "bench_common.hpp"
-#include "../src/cmalloc.hpp"
+#include "../bench_common.hpp"
+#include "../../src/cmalloc.hpp"
 
 static_assert(abc::__default_multithread_safe, "multi-thread comparison must retain allocator locks");
 

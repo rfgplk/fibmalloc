@@ -1,0 +1,17 @@
+# scripts/compat.py runs the full policy matrix and checks the ELF sections.
+build tests/snapshot/descriptor.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot
+build tests/snapshot/legacy.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -o bin/snapshot
+build tests/snapshot/queue.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/reclaim.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/remote_poll.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/retention.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_RETAIN_BYTES_PER_WORKER=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/reuse.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/run_batch.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_RUN_BATCH=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/spare.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/subtree.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BYTES_PER_WORKER=1048576 -i .build/fib -o bin/snapshot
+build tests/snapshot/teardown.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/temporal.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_WORKERS=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/tree.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/worker_failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_WORKERS=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/workers.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_CLASS_DEMAND={0,1536} --def FIBMALLOC_BYTES_PER_WORKER=1048576 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot

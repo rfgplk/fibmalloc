@@ -13,12 +13,18 @@ import numpy as np
 from allocation_bench import (
     MICRON_PROFILES,
     MODES,
-    PEERS,
     PERCENTILES,
-    PROFILES,
     check_live_set,
 )
 from prepare import ROOT
+from run_vs import PEERS as COMPARISONS
+
+ARCHIVED_PEERS = ("glibc", "mimalloc", "jemalloc", "tcmalloc", "tbbmalloc")
+PEERS = (
+    *ARCHIVED_PEERS,
+    *(p for p in COMPARISONS if p not in ARCHIVED_PEERS and p != "abc"),
+)
+PROFILES = (*MICRON_PROFILES, *PEERS)
 
 MIB = 1024 * 1024
 LABELS = {
@@ -30,6 +36,10 @@ LABELS = {
     "jemalloc": "jemalloc",
     "tcmalloc": "TCMalloc",
     "tbbmalloc": "oneTBB",
+    "gperftools": "gperftools",
+    "rpmalloc": "rpmalloc",
+    "snmalloc": "snmalloc",
+    "libumem": "libumem",
 }
 THEMES = {
     "light": (
@@ -70,12 +80,16 @@ THEMES = {
 def load_report(path):
     with gzip.open(path, "rt") if path.suffix == ".gz" else path.open() as stream:
         report = json.load(stream)
-    if report["schema"] not in (1, 2):
+    if report["schema"] not in (1, 2, 3):
         raise ValueError(f"{path}: unsupported capture schema")
     experiment = report["experiment"]
     profiles = set(MICRON_PROFILES)
     if report["schema"] == 2:
-        profiles.update(experiment.get("peers", PEERS))
+        profiles.update(experiment.get("peers", ARCHIVED_PEERS))
+    if report["schema"] == 3:
+        profiles = {"fib", "fib-provisioned", *experiment["peers"]}
+        if "abc" in experiment["builds"]:
+            profiles.add("abc")
     if not profiles.issubset(PROFILES) or set(experiment["builds"]) != profiles:
         raise ValueError(f"{path}: incomplete build identities")
     sizes = {case["name"]: case["size_bytes"] for case in experiment["cases"]}
@@ -322,6 +336,8 @@ def summarize(report):
 def write_tables(tables, directory):
     directory.mkdir(parents=True, exist_ok=True)
     for name, rows in tables.items():
+        if not rows:
+            continue
         with (directory / (name + ".csv")).open("w", newline="") as stream:
             writer = csv.DictWriter(
                 stream, fieldnames=list(rows[0]), lineterminator="\n"
@@ -603,10 +619,16 @@ def render(tables, metadata, directory):
     x = range(len(cases))
     labels = [case_label(case) for case in cases]
     profiles = metadata["builds"]
-    markers = ("o", "s", "^", "D", "v", "P", "X", "h")
+    markers = ("o", "s", "^", "D", "v", "P", "X", "h", "*", "<", ">", "p")
     for theme, (surface, ink, muted, grid, colors) in THEMES.items():
-        render_comparison(
-            tables["paired"], metadata, directory, theme, surface, ink, muted
+        if tables["paired"]:
+            render_comparison(
+                tables["paired"], metadata, directory, theme, surface, ink, muted
+            )
+        colors += (
+            ("#0c7785", "#684e33", "#872e71", "#607502")
+            if theme == "light"
+            else ("#6ceaf0", "#dec497", "#f992d3", "#dcf574")
         )
         styles = {
             p: (color, marker)
@@ -719,7 +741,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument(
-        "--results", type=Path, default=ROOT / "benches/results/allocation-profile"
+        "--results", type=Path, default=ROOT / "logs/allocation-profile"
     )
     parser.add_argument("--charts", type=Path, default=ROOT / "benches/charts")
     args = parser.parse_args()

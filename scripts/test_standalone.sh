@@ -6,7 +6,7 @@ dest=$(mktemp -d)
 trap 'rm -rf "$dest"' EXIT
 
 for mode in -DABCMALLOC_DISABLE -UABCMALLOC_DISABLE; do
-  "${CXX:-g++}" -std=c++23 -O2 -fno-builtin "$mode" -I"$prefix/include" tests/abi/standalone.cpp -pthread -o "$dest/explicit"
+  "${CXX:-g++}" -std=c++23 -O2 -fno-builtin "$mode" -I"$prefix/include" tests/smoke/abi/standalone.cpp -pthread -o "$dest/explicit"
   readelf -SW "$dest/explicit" | grep -Fq ".micron.$name "
   "$dest/explicit"
 done
@@ -18,7 +18,7 @@ for fn in malloc calloc realloc free aligned_alloc posix_memalign memalign vallo
 done
 
 # use the same c object for both links
-"${CC:-gcc}" -std=c11 -O2 -fno-builtin -c tests/abi/standalone.c -o "$dest/caller.o"
+"${CC:-gcc}" -std=c11 -O2 -fno-builtin -c tests/smoke/abi/standalone.c -o "$dest/caller.o"
 "${CC:-gcc}" "$dest/caller.o" -L"$prefix/lib" -l"$name" -Wl,-rpath,"$prefix/lib" -o "$dest/shared"
 "$dest/shared"
 "${CXX:-g++}" "$dest/caller.o" "$prefix/lib/lib$name.a" -pthread -o "$dest/archive"

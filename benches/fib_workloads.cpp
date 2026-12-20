@@ -128,7 +128,7 @@ obtain(const trace &t, unsigned n)
 #else
   void *p = t.alignment ? abc::aligned_balloc(t.alignment, n).ptr : abc::alloc(n);
 #endif
-  if ( !p ) std::abort();
+  if ( !p || (t.alignment && reinterpret_cast<std::uintptr_t>(p) % t.alignment) ) std::abort();
   *static_cast<volatile byte *>(p) = static_cast<byte>(n);
   return p;
 }
@@ -226,6 +226,7 @@ status_kib(const char *field)
 int
 main(int argc, char **argv)
 {
+  if ( argc == 2 && std::strcmp(argv[1], "--probe") == 0 ) return 0;
   if ( argc != 6 ) return 2;
   for ( auto &t : traces )
     if ( std::strcmp(t.name, argv[1]) == 0 ) {

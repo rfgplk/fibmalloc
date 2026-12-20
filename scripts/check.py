@@ -11,7 +11,7 @@ import subprocess
 import time
 
 from observe import observe_leak
-from prepare import BUILD, ROOT, header_digest, prepare, reference
+from prepare import BIN, BUILD, ROOT, header_digest, prepare, reference
 
 
 # split the budget across ten seeds and keep whole epochs of 512 operations per worker
@@ -72,7 +72,7 @@ def run_case(case, base, backend, options):
         ]
         if rule == "cc_compile_cmnd_st_rigor":
             flags.append("-DABC_RIGOR_ST_ONLY")
-    out = BUILD / "checks" / backend / options.profile / label
+    out = BIN / "checks" / backend / options.profile / label
     out.parent.mkdir(parents=True, exist_ok=True)
     log = Path(str(out) + ".log")
     peak_rss = None
@@ -178,13 +178,29 @@ def run_case(case, base, backend, options):
     return result
 
 
+def fixture_path(path):
+    """Map a path relative to abcmalloc/tests to its local copy."""
+    if path.parent == Path("general"):
+        return ROOT / "benches" / path
+    if path.parent == Path("."):
+        tier = "fuzz" if path.stem.startswith("fuzz") else "smoke"
+        return ROOT / "tests" / tier / path
+    if path.parent == Path("rigor"):
+        return ROOT / "tests" / path
+    return ROOT / "tests/rigor" / path
+
+
 def cases(base, backend, matrix):
     standalone = ROOT if backend == "fib" else BUILD / "reference"
     for src in sorted((standalone / "tests").rglob("*.cpp")):
         folder = src.parent.name
-        if folder in ("general", "fib", "abi"):
+        if folder in ("general", "snapshot", "abi"):
             continue
         name = src.stem
+        # Preserve abcmalloc labels for Ninja, exit codes and upstream flags.
+        if folder in ("smoke", "fuzz"):
+            folder = "tests"
+        label = name if folder == "tests" else f"{folder}/{name}"
         flags = []
         expected = (
             0
@@ -198,12 +214,11 @@ def cases(base, backend, matrix):
                 expected = -11
         if name == "abcmalloc_cross_sized":
             flags.append("-DMICRON_ABC_VA_RESERVE_SIZE=134217728U")
-        yield (
-            str(src.relative_to(standalone / "tests").with_suffix("")),
-            src,
-            flags,
-            expected,
-        )
+        if backend == "fib":
+            # The upstream fixtures use paths relative to their original tier.
+            for path in ("tests", "tests/rigor", "tests/rigor/core"):
+                flags.extend(["-iquote", str(ROOT / path)])
+        yield label, src, flags, expected
     if not matrix:
         return
     tests = base / "tests"
@@ -287,7 +302,7 @@ if __name__ == "__main__":
     if not work:
         ap.error("no tests selected")
     work.sort(key=lambda c: ("soak" in c[0], c[0]))
-    dest = BUILD / "checks" / args.backend / ("report-" + str(time.time_ns()) + ".json")
+    dest = BIN / "checks" / args.backend / ("report-" + str(time.time_ns()) + ".json")
     results = []
     for case in work:
         results.append(run_case(case, tree, args.backend, args))

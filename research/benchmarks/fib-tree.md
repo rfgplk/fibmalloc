@@ -4,7 +4,7 @@ The baseline is fibmalloc `b6f3a43`. Both versions use micron `e9d603dae6c2`. Th
 
 ## Isolated tree
 
-[The benchmark](../fib_tree.cpp) measures initialization of 256 zeroed trees across all four layouts, repeated splits of the largest root for ranks 0–2 followed by immediate release, and filling a window with single pages before releasing them in order. Both allocation workloads maintain the worker's rank counters. One pair includes one take and one release.
+[The benchmark](../../benches/fib_tree.cpp) measures initialization of 256 zeroed trees across all four layouts, repeated splits of the largest root for ranks 0–2 followed by immediate release, and filling a window with single pages before releasing them in order. Both allocation workloads maintain the worker's rank counters. One pair includes one take and one release.
 
 | Median on amd64 | Baseline | Updated with MICRON_NO_SIMD | Updated with SIMD |
 | --- | ---: | ---: | ---: |
@@ -24,14 +24,15 @@ Reproduce the current build from the repository root with a CPU available to the
 
 ```sh
 python3 scripts/prepare.py fib
-scripts/guarded g++ -std=c++23 -O3 -march=native -DABCMALLOC_DISABLE \
-  -DMICRON_ABCMALLOC_STD=1 -Isrc -I.build/fib benches/fib_tree.cpp -o .build/bench-tree
-ABCMALLOC_BENCH_CPU=15 scripts/guarded .build/bench-tree
+mkdir -p bin/benches
+scripts/guarded.sh g++ -std=c++23 -O3 -march=native -DABCMALLOC_DISABLE \
+  -DMICRON_ABCMALLOC_STD=1 -Isrc -I.build/fib benches/fib_tree.cpp -o bin/benches/bench-tree
+ABCMALLOC_BENCH_CPU=15 scripts/guarded.sh bin/benches/bench-tree
 ```
 
 ## Generated code
 
-Each cell gives baseline → updated. Tree bytes are summed symbol sizes for four externally visible wrappers around `init`, `track`, `take` and `release`. They had zero call instructions on all four targets in both revisions. The last two pairs of columns cover [the ABI provider](../../tests/abi/provider.cpp) with default settings and with the policy flags from [the ABI suite](../../scripts/compat.py). Bytes include all `.text*` sections. Calls count static call instructions in the object, including indirect calls. Individual cold paths can change as the compiler adjusts inlining.
+Each cell gives baseline → updated. Tree bytes are summed symbol sizes for four externally visible wrappers around `init`, `track`, `take` and `release`. They had zero call instructions on all four targets in both revisions. The last two pairs of columns cover [the ABI provider](../../tests/smoke/abi/provider.cpp) with default settings and with the policy flags from [the ABI suite](../../scripts/compat.py). Bytes include all `.text*` sections. Calls count static call instructions in the object, including indirect calls. Individual cold paths can change as the compiler adjusts inlining.
 
 | Target | Tree bytes | Default bytes | Default calls | Policy bytes | Policy calls |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -94,10 +95,10 @@ Each of 33 processes per profile allocated 1,024 live 32 KiB blocks and wrote on
 
 The provisioned worker had zero minor faults during the first 8 MiB of growth. It incurred about 4,951 minor faults at boot and peaked near 23.4 MiB RSS on the warm traces. The default worker incurred 71 minor faults at boot. Its first 8 MiB had a higher median latency than abcmalloc.
 
-Reproduce the allocator comparisons with these commands. The paired runner returns status 1 when a timing bound misses the threshold.
+Reproduce the allocator comparisons with these commands. The paired summaries in `logs/vs/` include the timing criteria.
 
 ```sh
-scripts/guarded python3 scripts/bench.py tiny32 small-churn page4k page64k --out .build/default.json
-scripts/guarded python3 scripts/bench.py tiny32 small-churn page4k page64k --hpc --out .build/provisioned.json
-ninja growth
+scripts/guarded.sh python3 scripts/run_vs.py --allocator abc tiny32 small-churn page4k page64k
+scripts/guarded.sh python3 scripts/run_vs.py --allocator abc tiny32 small-churn page4k page64k --hpc
+scripts/guarded.sh python3 scripts/run_vs.py growth --allocator abc
 ```

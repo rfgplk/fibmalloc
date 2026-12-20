@@ -1,0 +1,19 @@
+Fibmalloc requires Linux, a C++23 compiler, Python 3.12 or newer, Git
+and binutils. Run these commands from the repository root.
+
+    python3 scripts/standalone.py
+    prefix="$PWD/.build/standalone"
+
+This creates include/fibmalloc.hpp, lib/libfibmalloc.a and lib/libfibmalloc.so
+under the prefix. Pass --prefix DIR to choose a dedicated directory or
+--headers-only to omit the libraries. The installer uses a pinned micron
+revision from ../micron or fetches it from GitHub. For an offline build
+using the current files in a local tree, add --micron ../micron.
+
+Compile C++ applications with -std=c++23 -pthread -I"$prefix/include".
+Include <fibmalloc.hpp> and use the same defines in every translation unit.
+Define ABCMALLOC_DISABLE for the explicit C++ API alone. For C linkage,
+use -L"$prefix/lib" -lfibmalloc -Wl,-rpath,"$prefix/lib".
+
+The README covers development builds, the optional commit hook, and local
+and comparison benchmarks.

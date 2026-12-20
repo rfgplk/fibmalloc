@@ -122,10 +122,10 @@ Omit `-DABCMALLOC_DISABLE` to supply the weak C allocation symbols from the head
 
 ###### 4. Link an existing program
 
-The [included example](tests/abi/standalone.c) calls the boot hook and exercises zeroed, resized and aligned allocations. Existing applications can keep using `<stdlib.h>` without including a C++ header. Workers initialize on first use. Call `__boot_abcmalloc()` on each worker to do that work during startup.
+The [included example](tests/smoke/abi/standalone.c) calls the boot hook and exercises zeroed, resized and aligned allocations. Existing applications can keep using `<stdlib.h>` without including a C++ header. Workers initialize on first use. Call `__boot_abcmalloc()` on each worker to do that work during startup.
 
 ```sh
-gcc -std=c11 -O2 -fno-builtin -c tests/abi/standalone.c -o caller.o
+gcc -std=c11 -O2 -fno-builtin -c tests/smoke/abi/standalone.c -o caller.o
 gcc caller.o -L"$prefix/lib" -lfibmalloc -Wl,-rpath,"$prefix/lib" -o shared
 ./shared
 ```
@@ -176,7 +176,7 @@ Prepare the integration tree above first. On amd64, use micron's startup files a
 ```sh
 g++ -std=c++23 -O2 -static -no-pie -ffreestanding -nostdlib -fno-stack-protector \
   -fno-exceptions -fno-rtti -DMICRON_ABCMALLOC_STD=1 -I.build/fib \
-  tests/abi/freestanding.cpp .build/fib/start/start.s .build/fib/start/start.cpp \
+  tests/smoke/abi/freestanding.cpp .build/fib/start/start.s .build/fib/start/start.cpp \
   -lgcc -o freestanding
 ./freestanding
 ```
@@ -297,7 +297,76 @@ The weak C exports are `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `
 
 ##### Benchmarks
 
-The hosted sweep compares **eight configurations at 18 request sizes and alignments**. It covers the pinned abcmalloc sweep and fibmalloc's fixed sizes from 16 B through 16 MiB, including 4 KiB and 64 KiB with matching alignment. The external allocators are glibc (system malloc), mimalloc, jemalloc, gperftools TCMalloc and oneTBB. Default fibmalloc, fibmalloc with a 16 MiB worker budget and 32 slots per supported small class, and abcmalloc `08b137fa36f7` use micron `e9d603dae6c2`. [Raw process results, build commands and library identities](benches/results/allocation-profile/raw.json.gz)
+[Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
+
+```sh
+python3 scripts/run_benches.py --list
+python3 scripts/run_vs.py --list
+
+scripts/guarded.sh python3 scripts/run_benches.py --quick
+scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
+scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
+scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
+scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
+```
+
+With no names, the runners cover the regular groups below. Use `--quick` to try the workflow with 2,000 warm samples, one repeat, one allocation block and a 1 MiB burst budget. Use full runs on a quiet machine for timing comparisons. The guard serializes runs, limits CPU and memory and can return 75 if the host is busy.
+
+| Group | Measurements |
+| --- | --- |
+| `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
+| `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
+| `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
+| `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
+| `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
+
+Tables follow micron's maps benchmarks. Each section starts with `op`, `impl` and `N`. Use `--json` for one JSON object per line, `--output PATH` for either format, or `--save NAME` for a JSON array and matching human-readable `.bbench` file in `benches/results/` from the same measurements. Progress goes to stderr. Binaries live in `bin/benches/` and `bin/vs/`. Use `--no-build` after a runner build to reuse them. Set `--cpu` and `--other-cpu` to override automatic pinning. The second CPU handles remote frees.
+
+###### Comparison providers
+
+The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another directory with the same checkout names. The runner exports each selected Git HEAD to `bin/external/` and builds there. It leaves local edits in those repositories alone. To prepare the libraries ahead of a run, use `scripts/guarded.sh python3 scripts/build_vs.py` with optional allocator names.
+
+| `--allocator` | Source or dependency |
+| --- | --- |
+| `abc` | Pinned abcmalloc from `../abcmalloc` or GitHub |
+| `jemalloc` | Local jemalloc, Autoconf and Make |
+| `mimalloc`, `snmalloc` | Local checkouts, CMake and Ninja |
+| `rpmalloc` | Local rpmalloc and a C compiler |
+| `tcmalloc` | Local Google TCMalloc, CMake 3.24+, Ninja and pinned Abseil. Set `ABSEIL_SOURCE_DIR` to an unpacked Abseil tree for offline builds. |
+| `libumem` | Local libumem malloc interposer, Autoconf and Make. Missing Automake and Libtool are downloaded from GNU, checksum-verified and built under `bin/external/tools`. |
+| `glibc`, `gperftools`, `tbbmalloc` | System libc, gperftools TCMalloc and the oneTBB malloc proxy |
+
+Repeat `--allocator` to restrict the comparison. For custom warm workload builds, pass `--exe NAME PATH` once per extra `fib_workloads` binary. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
+
+Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/default.json` or `logs/vs/provisioned.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The chart generator requires NumPy and Matplotlib.
+
+```sh
+python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
+```
+
+###### Optional Duck builds
+
+**Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/b0a8e79867e2974f406c44ce04318a7e9d2af65b/tools/src). Follow the build instructions in micron.cpp and put `duck` on your PATH. Add `--duck` to either Python runner to build just the selected drivers with the matching manifest. External allocator libraries still use their own build tools.
+
+```sh
+scripts/guarded.sh python3 scripts/run_benches.py --duck --quick tiny32
+scripts/guarded.sh python3 scripts/run_vs.py --duck --quick page4k --allocator abc
+```
+
+To build the complete driver sets directly from the repository root, prepare the corresponding include trees first. The comparison build requires both trees.
+
+```sh
+python3 scripts/prepare.py fib
+scripts/guarded.sh duck batch duckfiles/benches.duck
+python3 scripts/prepare.py abc
+scripts/guarded.sh duck batch duckfiles/benches_vs.duck
+```
+
+Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckfiles/test.duck](duckfiles/test.duck) and the tier manifests under `tests/` provide compile-only coverage. Use the Ninja targets below for execution and grading, including the intentional faults and leak observation.
+
+##### Archived measurements
+
+The hosted sweep compares **eight configurations at 18 request sizes and alignments**. It covers the pinned abcmalloc sweep and fibmalloc's fixed sizes from 16 B through 16 MiB, including 4 KiB and 64 KiB with matching alignment. The external allocators are glibc (system malloc), mimalloc, jemalloc, gperftools TCMalloc and oneTBB. Default fibmalloc, fibmalloc with a 16 MiB worker budget and 32 slots per supported small class, and abcmalloc `08b137fa36f7` use micron `e9d603dae6c2`. [Raw process results, build commands and library identities](research/benchmarks/allocation-profile/raw.json.gz)
 
 ###### Latency and cycles
 
@@ -306,9 +375,9 @@ The hosted sweep compares **eight configurations at 18 request sizes and alignme
   <img alt="Paired warm elapsed time for each fibmalloc configuration divided by each of six reference allocators over all 18 cases" src="benches/charts/allocation-comparison.light.png">
 </picture>
 
-Each cell is the median of eight ratios, one per block, dividing fibmalloc's elapsed time by the reference allocator's time. Values below 1 favor fibmalloc. Blue and amber mark comparisons whose one-sided 95% bootstrap bounds both fall on the same side of parity. The bounds use 5,000 resamples of the matched blocks. [Per-size paired comparisons](benches/results/allocation-profile/paired.csv)
+Each cell is the median of eight ratios, one per block, dividing fibmalloc's elapsed time by the reference allocator's time. Values below 1 favor fibmalloc. Blue and amber mark comparisons whose one-sided 95% bootstrap bounds both fall on the same side of parity. The bounds use 5,000 resamples of the matched blocks. [Per-size paired comparisons](research/benchmarks/allocation-profile/paired.csv)
 
-Default fibmalloc's paired upper bound on elapsed time was below parity in **18 of 18** cases against both abcmalloc and oneTBB, **17** against jemalloc, **16** against mimalloc and **10** against glibc. TCMalloc led default fibmalloc in **13 cases**. Fibmalloc led TCMalloc for 64 KiB-aligned requests and ordinary 1, 4 and 16 MiB requests. The 32 B bounds included parity. [Elapsed-time ratios and bounds for every request](benches/results/allocation-profile/paired.csv)
+Default fibmalloc's paired upper bound on elapsed time was below parity in **18 of 18** cases against both abcmalloc and oneTBB, **17** against jemalloc, **16** against mimalloc and **10** against glibc. TCMalloc led default fibmalloc in **13 cases**. Fibmalloc led TCMalloc for 64 KiB-aligned requests and ordinary 1, 4 and 16 MiB requests. The 32 B bounds included parity. [Elapsed-time ratios and bounds for every request](research/benchmarks/allocation-profile/paired.csv)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-cycles.github.png">
@@ -320,7 +389,7 @@ Default fibmalloc's paired upper bound on elapsed time was below parity in **18 
   <img alt="Warm allocation, free and round-trip p50 and p99.9 latency for each allocator and request size" src="benches/charts/allocation-latency.light.png">
 </picture>
 
-Each warm round trip allocates one object, writes its first byte and frees it. The throughput loop records elapsed ns and hardware user-mode core cycles without per-call timers. Elapsed time includes kernel work and time spent descheduled. Separate fenced timestamp passes measure allocation, free and the complete round trip. Their tables report p1, p10, p50, p90, p95, p99, p99.5, p99.9, p99.99, and both median and observed maxima in reference ticks and calibrated ns. The empty timestamp bracket records the timer overhead. [Round-trip cycles and elapsed time](benches/results/allocation-profile/roundtrip.csv) · [Per-call and cold percentiles](benches/results/allocation-profile/latency.csv)
+Each warm round trip allocates one object, writes its first byte and frees it. The throughput loop records elapsed ns and hardware user-mode core cycles without per-call timers. Elapsed time includes kernel work and time spent descheduled. Separate fenced timestamp passes measure allocation, free and the complete round trip. Their tables report p1, p10, p50, p90, p95, p99, p99.5, p99.9, p99.99, and both median and observed maxima in reference ticks and calibrated ns. The empty timestamp bracket records the timer overhead. [Round-trip cycles and elapsed time](research/benchmarks/allocation-profile/roundtrip.csv) · [Per-call and cold percentiles](research/benchmarks/allocation-profile/latency.csv)
 
 The 32 B and 4 KiB columns time one warm allocation/free pair. The p99.9 column times allocation alone. The memory columns show the cold process holding 32 MiB of ordinary 4 KiB requests.
 
@@ -347,11 +416,11 @@ The 32 B and 4 KiB columns time one warm allocation/free pair. The p99.9 column 
   <img alt="Unused grant capacity and extra published backing and RSS growth after fragmented refill" src="benches/charts/allocation-fragmentation.light.png">
 </picture>
 
-**Resident occupation** is live requested bytes divided by whole-process RSS. It includes the cost of the allocator, runtime and measurement buffers in the denominator. The three micron builds also report requested and granted bytes as percentages of the user backing returned by `abc::musage()`. **Internal fragmentation** is the unused fraction of live grant bytes that the provider reports as usable by its caller. The harness reads usable sizes outside the timed phases. Peak observed RSS is the largest kernel high-water mark or sampled `smaps_rollup` RSS through release. The snapshot table includes anonymous RSS, private dirty memory and virtual size. [Memory snapshots and occupation](benches/results/allocation-profile/memory.csv)
+**Resident occupation** is live requested bytes divided by whole-process RSS. It includes the cost of the allocator, runtime and measurement buffers in the denominator. The three micron builds also report requested and granted bytes as percentages of the user backing returned by `abc::musage()`. **Internal fragmentation** is the unused fraction of live grant bytes that the provider reports as usable by its caller. The harness reads usable sizes outside the timed phases. Peak observed RSS is the largest kernel high-water mark or sampled `smaps_rollup` RSS through release. The snapshot table includes anonymous RSS, private dirty memory and virtual size. [Memory snapshots and occupation](research/benchmarks/allocation-profile/memory.csv)
 
-The burst targets 32 MiB of requested payload, with a cap of 32,768 live allocations. The 16 MiB case uses four allocations for a 64 MiB burst. One run frees alternating blocks and refills with half as many requests of twice the size. A fresh process builds the same live size mix without the intervening frees. The table subtracts the fresh process's RSS growth from the refill process's RSS growth, using each process's own starting RSS. A negative delta means the fragmented history ended with less resident growth. [Fragmented and fresh-fill results](benches/results/allocation-profile/fragmentation.csv)
+The burst targets 32 MiB of requested payload, with a cap of 32,768 live allocations. The 16 MiB case uses four allocations for a 64 MiB burst. One run frees alternating blocks and refills with half as many requests of twice the size. A fresh process builds the same live size mix without the intervening frees. The table subtracts the fresh process's RSS growth from the refill process's RSS growth, using each process's own starting RSS. A negative delta means the fragmented history ended with less resident growth. [Fragmented and fresh-fill results](research/benchmarks/allocation-profile/fragmentation.csv)
 
-At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fibmalloc's published backing and **19.1%** of abcmalloc's. Alignment changed the resident cost. With 4 KiB-aligned requests, peak observed RSS reached **151.6 MiB** for default fibmalloc, **108.5 MiB** for abcmalloc and **54.3 MiB** for both mimalloc and jemalloc. At 32 KiB, default fibmalloc's RSS grew **23.9 MiB** more after fragmented refill than after fresh fill. The corresponding deltas were **18.0 MiB** for abcmalloc and **16.0 MiB** for glibc, mimalloc and TCMalloc. [Phase measurements](benches/results/allocation-profile/memory.csv) · [Matched refill deltas](benches/results/allocation-profile/fragmentation.csv)
+At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fibmalloc's published backing and **19.1%** of abcmalloc's. Alignment changed the resident cost. With 4 KiB-aligned requests, peak observed RSS reached **151.6 MiB** for default fibmalloc, **108.5 MiB** for abcmalloc and **54.3 MiB** for both mimalloc and jemalloc. At 32 KiB, default fibmalloc's RSS grew **23.9 MiB** more after fragmented refill than after fresh fill. The corresponding deltas were **18.0 MiB** for abcmalloc and **16.0 MiB** for glibc, mimalloc and TCMalloc. [Phase measurements](research/benchmarks/allocation-profile/memory.csv) · [Matched refill deltas](research/benchmarks/allocation-profile/fragmentation.csv)
 
 ###### Worker boot and first writes
 
@@ -360,7 +429,7 @@ At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fib
   <img alt="Explicit worker boot time, median cold allocation with page writes, and cold-fill minor faults by request size" src="benches/charts/allocation-cold.light.png">
 </picture>
 
-The cold fill writes one byte on every system page intersecting each request. At 4 KiB, default fibmalloc recorded **67** minor faults during explicit boot and **9,635** during fill. Provisioning moved those counts to **4,947** and **4,909**. The glibc fill recorded **8,224** faults and mimalloc recorded **17**. The explicit boot panel covers the three micron builds. Pinned abcmalloc initializes on its first allocation. Each peer starts its cold workload after the loader and benchmark harness have initialized. [Boot and first-write measurements](benches/results/allocation-profile/memory.csv)
+The cold fill writes one byte on every system page intersecting each request. At 4 KiB, default fibmalloc recorded **67** minor faults during explicit boot and **9,635** during fill. Provisioning moved those counts to **4,947** and **4,909**. The glibc fill recorded **8,224** faults and mimalloc recorded **17**. The explicit boot panel covers the three micron builds. Pinned abcmalloc initializes on its first allocation. Each peer starts its cold workload after the loader and benchmark harness have initialized. [Boot and first-write measurements](research/benchmarks/allocation-profile/memory.csv)
 
 ###### Reproduce the figures
 
@@ -368,18 +437,15 @@ The figures show medians from **3,456 measured processes** across eight matched 
 
 Warm timing, fragmented refill and fresh fill each start a new process. Each warm phase takes 1,000,000 samples through 64 KiB and 100,000 from 256 KiB through 16 MiB. The cold tables give the sample count and report tail percentiles when the burst contains observations beyond the requested rank.
 
-The micron builds call `abc::balloc` and `abc::aligned_balloc` directly. Each external allocator has its own executable linked to its native API. The runner checks the dynamic loader's bindings for the ordinary, aligned, free and usable-size calls and records the resolved library and its SHA-256. Rebuilding requires the glibc, mimalloc, jemalloc and oneTBB headers and their shared libraries, plus gperftools' `libtcmalloc.so.4`. Linux supplies RSS and hardware counters, with per-call timing from the x86-64 timestamp counter. [Benchmark source](benches/allocation_profile.cpp) · [Provider entry points](benches/allocation_provider.hpp)
+These archived measurements used native provider entry points and the installed libraries from the original capture. The label TCMalloc in these figures refers to **gperftools**. To regenerate the figures from those measurements, use the [analysis script](scripts/allocation_analysis.py) with the archived input. It also reads the [earlier seven-block micron-only capture](research/benchmarks/allocation-profile/micron-only-7-blocks.json.gz).
 
 ```sh
-ninja bench_allocations
-python3 scripts/allocation_analysis.py .build/allocation-profile/raw.json
+python3 scripts/allocation_analysis.py research/benchmarks/allocation-profile/raw.json.gz
 ```
-
-The analysis script uses NumPy and Matplotlib and accepts either archived capture. The capture runner accepts `--cpu`, `--case` and `--resume` through `scripts/guarded python3 scripts/allocation_bench.py`. Use `--peers glibc tcmalloc` to select external libraries, or `--peers` alone for the original three micron builds. [Capture runner](scripts/allocation_bench.py) · [Analysis and chart generator](scripts/allocation_analysis.py) · [Earlier seven-block micron-only capture](benches/results/allocation-profile/micron-only-7-blocks.json.gz)
 
 ##### Testing & validation
 
-Run the following targets from the repository root. The standalone build and its smoke tests need no systemd session. The larger test and benchmark targets use `scripts/guarded` and require a systemd user session with cgroup v2, `flock`, GCC and binutils. The scripts export pinned inputs under `.build`, fetching missing revisions from GitHub. Comparisons and tests using the original compiler flags also use [abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad). A shared lock serializes compilation, tests and benchmarks. The scope limits resident memory, disables swap for the tests and caps CPU use at two cores. If the guard reports insufficient memory, wait for the host to recover and retry the target.
+Run the following targets from the repository root. The standalone build and its smoke tests need no systemd session. The larger test and benchmark targets use `scripts/guarded.sh` and require a systemd user session with cgroup v2, `flock`, GCC and binutils. The scripts export pinned inputs under `.build`, fetching missing revisions from GitHub. Comparisons and tests using the original compiler flags also use [abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad). A shared lock serializes compilation, tests and benchmarks. The scope limits resident memory, disables swap for the tests and caps CPU use at two cores. If the guard reports insufficient memory, wait for the host to recover and retry the target.
 
 | Command | Coverage |
 | --- | --- |
@@ -389,15 +455,21 @@ Run the following targets from the repository root. The standalone build and its
 | `ninja abcmalloc_tests` | Original standalone core, rigor and Doctor target groups. The single-thread soak uses the operation cap |
 | `ninja cross` | Original ARMv7 and AArch64 matrix, Fibonacci oracles, slot batches and inspection offsets under QEMU |
 | `ninja freestanding` | Default and all-options static executables using micron startup on amd64, i386, ARMv7 and AArch64 |
-| `ninja bench` | Alternating pinned allocator pairs, one million measured samples per workload and process |
-| `ninja bench_allocations` | Per-size cycles, latency, occupation, first writes and fragmented refill across eight allocator configurations |
+| `ninja bench` | Regular local benchmarks |
+| `ninja bench_vs` | Matched comparisons with available peers |
+| `ninja build_vs` | Build all six local allocator checkouts without running benchmarks |
+| `ninja bench_allocations`, `ninja bench_allocations_vs` | Local or comparison allocation profiles |
 | `ninja legacy` | All six original benchmark programs against each allocator |
-| `ninja growth` | First writes during growth to 32 MiB for abcmalloc and both fibmalloc worker configurations |
-| `scripts/guarded --bulk python3 scripts/check.py fib soak_serial_bulk --profile full` | The original 8 GiB, four-million-operation test, with live host-headroom monitoring |
+| `ninja growth`, `ninja growth_vs` | Local or comparison first-write measurements through 32 MiB |
+| `scripts/guarded.sh --bulk python3 scripts/check.py fib soak_serial_bulk --profile full` | The original 8 GiB, four-million-operation test, with live host-headroom monitoring |
 
-The upstream `core/abcmalloc_leak` intentionally loops forever. The runner records CPU progress and resident pages during a timed observation. The other endurance tests accept their original default settings through `--profile full`. The benchmark sources live in `tests/general` and `benches`.
+The upstream `core/abcmalloc_leak` intentionally loops forever. The runner records CPU progress and resident pages during a timed observation. The other endurance tests accept their original default settings through `--profile full`. The benchmark sources live in `benches/general` and `benches`.
 
 The test runners define `FIBMALLOC_LEGACY_SHEETS` for the upstream sheet, buddy and TLSF fixtures that instantiate those allocators directly.
+
+##### Commit messages
+
+Write one entry per line with a prefix, a space and a lowercase description. Use `+` for additions, `-` for removals, `*` for changes, `!` for fixes, `~` for refactors, `^` for performance work, `?` for tests, `=` for style, `@` for builds, `$` for CI and `%` for repository metadata. The `&` prefix accepts raw Git text. To enable the [commit checker](scripts/commit_msg.py) in a fresh checkout with the default Git hooks directory, run `ln -s ../../scripts/commit_msg.py .git/hooks/commit-msg`.
 
 ##### License
 

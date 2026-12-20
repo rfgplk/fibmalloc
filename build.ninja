@@ -1,6 +1,6 @@
 # run one verification at a time under the memory limit
 rule verify
-  command = scripts/guarded python3 scripts/$script $args
+  command = scripts/guarded.sh python3 scripts/$script $args
   pool = console
 build check: verify
   script = check.py
@@ -15,14 +15,22 @@ build cross: verify
 build freestanding: verify
   script = freestanding.py
 build bench: verify
-  script = bench.py
+  script = run_benches.py
+build bench_vs: verify
+  script = run_vs.py
+build build_vs: verify
+  script = build_vs.py
 build bench_allocations: verify
-  script = allocation_bench.py
+  script = run_benches.py
+  args = allocations
+build bench_allocations_vs: verify
+  script = run_vs.py
+  args = allocations
 default abi
 
 profile = full
 rule original_test
-  command = scripts/guarded $guard python3 scripts/check.py fib $case --exact --upstream-flags --profile $profile --timeout 14400
+  command = scripts/guarded.sh $guard python3 scripts/check.py fib $case --exact --upstream-flags --profile $profile --timeout 14400
   pool = console
 build test_abcmalloc_extensive: original_test
   case = extensive
@@ -102,9 +110,14 @@ build abcmalloc_doctor: phony test_doctor_faults test_doctor_overflow test_docto
 build abcmalloc_tests: phony abcmalloc_core abcmalloc_rigor abcmalloc_doctor
 
 build growth: verify
-  script = growth.py
+  script = run_benches.py
+  args = growth
+build growth_vs: verify
+  script = run_vs.py
+  args = growth
 build legacy: verify
-  script = legacy_bench.py
+  script = run_vs.py
+  args = legacy
 
 rule install_standalone
   command = python3 scripts/standalone.py
@@ -112,6 +125,6 @@ rule install_standalone
 build standalone: install_standalone
 
 rule check_standalone
-  command = sh tests/abi/standalone.sh .build/standalone fibmalloc
+  command = sh scripts/test_standalone.sh .build/standalone fibmalloc
   description = Checking the installed C++ headers and C linkage
 build test_standalone: check_standalone standalone

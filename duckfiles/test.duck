@@ -1,0 +1,43 @@
+# Compile-only entry points for the compatibility and regression suites.
+# First prepare .build/fib. Ninja handles the different exit conventions,
+# the leak observation and Doctor signal checks.
+build tests/smoke --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests -i tests/rigor -o bin/smoke
+build tests/smoke/abi/c_caller.c --raw-obj -o bin/smoke/abi
+build tests/smoke/abi/provider.cpp --raw-obj --std c++23 --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i src -o bin/smoke/abi
+build tests/smoke/abi/second.cpp --raw-obj --std c++23 --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i src -o bin/smoke/abi
+build tests/fuzz --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests -o bin/fuzz
+build tests/rigor/abc_overlap_probe.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_align_predicate.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_c_aligned.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_core_allocators.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_cross_sized.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=134217728U -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_harden.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_huge_boundary.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_persistent.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_realloc.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_sizes.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_soak.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_soak_mt_realloc.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_soak_rand.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_soak_serial_bulk.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/abcmalloc_stress.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
+build tests/rigor/core --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor -o bin/rigor/core
+build tests/rigor/doctor --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DOCTOR_HELP -i .build/fib -i tests/rigor -o bin/rigor/doctor
+build tests/snapshot/descriptor.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot
+build tests/snapshot/legacy.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -o bin/snapshot
+build tests/snapshot/queue.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/reclaim.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/remote_poll.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/retention.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_RETAIN_BYTES_PER_WORKER=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/reuse.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/run_batch.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_RUN_BATCH=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/spare.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/subtree.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BYTES_PER_WORKER=1048576 -i .build/fib -o bin/snapshot
+build tests/snapshot/teardown.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/temporal.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_WORKERS=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/tree.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
+build tests/snapshot/worker_failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_WORKERS=1 -i .build/fib -o bin/snapshot
+build tests/snapshot/workers.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_CLASS_DEMAND={0,1536} --def FIBMALLOC_BYTES_PER_WORKER=1048576 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot

@@ -1,0 +1,4 @@
+# scripts/compat.py links the same caller with both providers.
+build tests/smoke/abi/c_caller.c --raw-obj -o bin/smoke/abi
+build tests/smoke/abi/provider.cpp --raw-obj --std c++23 --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i src -o bin/smoke/abi
+build tests/smoke/abi/second.cpp --raw-obj --std c++23 --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i src -o bin/smoke/abi

@@ -12,6 +12,8 @@ using abcmalloc_bench::median;
 using abcmalloc_bench::monotonic_ns;
 
 constexpr unsigned batch = 256;
+constexpr unsigned pairs = 250000;
+constexpr unsigned rounds = pairs / __fib_units;
 __fib_tree fresh[batch];
 
 struct timings {
@@ -71,7 +73,6 @@ split()
   // leave one root so each pair has to split and coalesce
   for ( unsigned i = 0; i < __fib_topology.max_rank; ++i )
     if ( tree.heads[i] ) tree.take(i);
-  constexpr unsigned pairs = 250000;
   return measure_pairs(
       [&] {
         for ( unsigned i = 0; i < pairs; ++i ) {
@@ -92,7 +93,6 @@ fill()
   tree.init();
   tree.track(bins);
   u16 ids[__fib_units];
-  constexpr unsigned rounds = 250000 / __fib_units;
   return measure_pairs(
       [&] {
         for ( unsigned r = 0; r < rounds; ++r ) {
@@ -112,6 +112,7 @@ main()
   abcmalloc_bench::pin_from_environment();
   const double init_ns = initialize();
   const auto split_ns = split(), fill_ns = fill();
-  std::printf("init %.3f ns/tree, split %.3f ns/pair, fill %.3f ns/pair, split-cpu %.3f ns/pair, fill-cpu %.3f ns/pair\n", init_ns,
-              split_ns.wall, fill_ns.wall, split_ns.cpu, fill_ns.cpu);
+  std::printf("{\"op\":\"init\",\"n\":%u,\"wall\":%.3f}\n", batch, init_ns);
+  std::printf("{\"op\":\"split\",\"n\":%u,\"wall\":%.3f,\"cpu\":%.3f}\n", pairs, split_ns.wall, split_ns.cpu);
+  std::printf("{\"op\":\"fill\",\"n\":%u,\"wall\":%.3f,\"cpu\":%.3f}\n", unsigned(rounds * abc::__fib_units), fill_ns.wall, fill_ns.cpu);
 }

@@ -1,22 +1,46 @@
-#!/usr/bin/env python3
-"""alternate pinned processes and bootstrap the paired latency ratios"""
+"""Build isolated drivers and run matched, CPU-pinned allocation traces."""
 
-import argparse
+import hashlib
 import json
 import math
 import os
-from pathlib import Path
-import random
-import statistics
 import platform
-import time
+import random
+import re
+import shlex
+import statistics
 import subprocess
-from prepare import BUILD, ROOT, header_digest, prepare
+import sys
+import time
+from pathlib import Path
+from statistics import median
 
-TRACES = (
-    "tiny16 tiny32 tiny64 tiny128 tiny256 tiny512 small-churn medium page4k page8k page16k "
-    "page32k page64k aligned4k aligned64k frame server compute extension remote c-small posix4k"
-).split()
+from prepare import ABC, BIN, BUILD, MICRON, ROOT, header_digest, prepare
+
+TRACES = [
+    "tiny16",
+    "tiny32",
+    "tiny64",
+    "tiny128",
+    "tiny256",
+    "tiny512",
+    "small-churn",
+    "medium",
+    "page4k",
+    "page8k",
+    "page16k",
+    "page32k",
+    "page64k",
+    "aligned4k",
+    "aligned64k",
+    "frame",
+    "server",
+    "compute",
+    "extension",
+    "remote",
+    "c-small",
+    "posix4k",
+]
 
 
 def cpu_model():
@@ -30,10 +54,12 @@ def cpu_model():
 def cpus():
     allowed = sorted(os.sched_getaffinity(0))
 
-    def siblings(cpu):
-        return Path(
+    siblings = {
+        cpu: Path(
             f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
         ).read_text()
+        for cpu in allowed
+    }
 
     def cpu_times():
         result = {}
@@ -56,73 +82,24 @@ def cpus():
     order = sorted(
         allowed,
         key=lambda c: (
-            sum(load[i] for i in allowed if siblings(i) == siblings(c)),
+            sum(load[i] for i in allowed if siblings[i] == siblings[c]),
             load[c],
             -c,
         ),
     )
     first = order[0]
-    return first, next((c for c in order[1:] if siblings(c) != siblings(first)), first)
-
-
-def build(backend, c_api, provisioned, program="fib_workloads", *, commands=None):
-    tree = prepare(backend)
-    out = (
-        BUILD
-        / "bench"
-        / (
-            program
-            + "-"
-            + backend
-            + ("-c" if c_api else "")
-            + ("-hpc" if provisioned else "")
-        )
+    return first, next(
+        (c for c in order[1:] if siblings[c] != siblings[first]), order[-1]
     )
-    out.parent.mkdir(exist_ok=True)
-    profile = []
-    if provisioned and backend == "fib":
-        demand = [0] * 129
-        for capacity in [
-            *range(32, 513, 32),
-            576,
-            768,
-            1024,
-            1280,
-            1536,
-            2048,
-            2560,
-            3072,
-            4096,
-        ]:
-            demand[capacity // 32] = 32
-        profile = [
-            "-DFIBMALLOC_BYTES_PER_WORKER=16777216",
-            "-DFIBMALLOC_CLASS_DEMAND={" + ",".join(map(str, demand)) + "}",
-        ]
-    command = [
-        os.environ.get("CXX", "g++"),
-        "-std=c++23",
-        "-O3",
-        "-march=native",
-        "-w",
-        "-pthread",
-        *(
-            ["-DFIBMALLOC_BENCH_C", "-fno-builtin"]
-            if c_api
-            else ["-DABCMALLOC_DISABLE"]
-        ),
-        "-DMICRON_ABCMALLOC_STD=1",
-        "-I" + str(tree),
-        *profile,
-        "-I" + str((ROOT if backend == "fib" else BUILD / "reference") / "src"),
-        str(ROOT / "benches" / (program + ".cpp")),
-        "-o",
-        str(out),
-    ]
-    subprocess.run(command, check=True)
-    if commands is not None:
-        commands.append(command)
-    return out
+
+
+def duck_command(args, name):
+    manifest = "benches_vs.duck" if args.comparison else "benches.duck"
+    for line in (ROOT / "duckfiles" / manifest).read_text().splitlines():
+        terms = line.split()
+        if terms and terms[0] == "build" and terms[-1] == name:
+            return ["duck", *terms, "-f"]
+    raise ValueError(f"{manifest} has no build for {name}")
 
 
 def summarize(rows, a):
@@ -137,12 +114,12 @@ def summarize(rows, a):
                 statistics.median(rng.choices(ratios, k=len(ratios)))
                 for _ in range(5000)
             )
-            stats[key] = dict(
-                abc=statistics.median(old[key] for old, _ in pairs),
-                fib=statistics.median(new[key] for _, new in pairs),
-                ratio=statistics.median(ratios),
-                upper95=samples[math.ceil(0.95 * len(samples)) - 1],
-            )
+            stats[key] = {
+                "abc": statistics.median(old[key] for old, _ in pairs),
+                "fib": statistics.median(new[key] for _, new in pairs),
+                "ratio": statistics.median(ratios),
+                "upper95": samples[math.ceil(0.95 * len(samples)) - 1],
+            }
         stats["passes"] = (
             a.pairs >= 7
             and a.samples >= 1000000
@@ -155,82 +132,356 @@ def summarize(rows, a):
     return result
 
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "traces", nargs="*", help="defaults to all fixed and application workloads"
+MICRON_PROFILES = {
+    "abc": ("abc", False),
+    "fib": ("fib", False),
+    "fib-provisioned": ("fib", True),
+}
+LABELS = {
+    "abc": "abcmalloc",
+    "fib": "fibmalloc",
+    "fib-provisioned": "fibmalloc (16 MiB)",
+}
+C_TRACES = {"c-small", "posix4k"}
+LOGS = ROOT / "logs"
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def process_env():
+    env = os.environ.copy()
+    for key in ("LD_PRELOAD", "LD_AUDIT", "LD_DEBUG", "LD_DEBUG_OUTPUT"):
+        env.pop(key, None)
+    env["LD_BIND_NOW"] = "1"
+    env["LC_ALL"] = "C"
+    return env
+
+
+def verify_bindings(exe, env, library, symbols, timeout):
+    probe = subprocess.run(
+        [exe, "--probe"],
+        env={**env, "LD_DEBUG": "bindings"},
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=True,
     )
-    ap.add_argument("--pairs", type=int, default=7)
-    ap.add_argument("--samples", type=int, default=1000000)
-    ap.add_argument(
-        "--hpc",
-        action="store_true",
-        help="provision 16 MiB and 32 slots per small size class on each fib worker",
-    )
-    ap.add_argument("--out", type=Path, default=BUILD / "benchmark.json")
-    ap.add_argument("--first-seed", type=int, default=902314)
-    ap.add_argument("--cpu", type=int)
-    ap.add_argument("--other-cpu", type=int)
-    a = ap.parse_args()
-    traces = a.traces or TRACES
-    if not set(traces) <= set(TRACES) or min(a.pairs, a.samples) < 1:
-        ap.error("invalid trace, pair count or sample count")
-    c_traces = {"c-small", "posix4k"}
-    binaries = {
-        (b, c): build(b, c, a.hpc)
-        for b in ["abc", "fib"]
-        for c in sorted({t in c_traces for t in traces})
+    pattern = rf"binding file {re.escape(str(exe))} \[\d+\] to (.+?) \[\d+\]: normal symbol `([^']+)'"
+    bindings = {
+        symbol: Path(lib).resolve(strict=True)
+        for lib, symbol in re.findall(pattern, probe.stderr)
+        if symbol in symbols
     }
-    cpu, other = cpus()
-    if a.cpu is not None:
-        cpu = a.cpu
-    if a.other_cpu is not None:
-        other = a.other_cpu
-    report = dict(
-        headers=header_digest("fib"),
-        profile="16 MiB per worker" if a.hpc else "default",
-        cpus=[cpu, other],
-        samples=a.samples,
-        pairs=a.pairs,
-        kernel=platform.release(),
-        cpu_model=cpu_model(),
-        compiler=subprocess.check_output(
-            [os.environ.get("CXX", "g++"), "--version"], text=True
-        ).splitlines()[0],
-        loadavg=list(os.getloadavg()),
-        rows=[],
+    if set(bindings) != set(symbols) or len(set(bindings.values())) != 1:
+        raise RuntimeError(f"{exe}: unexpected allocator bindings {bindings}")
+    provider = next(iter(bindings.values()))
+    if library.is_absolute():
+        matches = provider == library
+    else:
+        dynamic = subprocess.check_output(["readelf", "-d", provider], text=True)
+        matches = f"Library soname: [{library}]" in dynamic
+    if not matches:
+        raise RuntimeError(f"{exe}: expected {library}, found {provider}")
+    return {
+        "library": str(provider),
+        "library_sha256": sha256(provider),
+        "verified_symbols": symbols,
+    }
+
+
+def compile_driver(args, program, backend, provisioned, c_api):
+    out = BIN / ("vs" if args.comparison else "benches")
+    name = (
+        program
+        + "-"
+        + backend
+        + ("-c" if c_api else "")
+        + ("-hpc" if provisioned else "")
     )
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    for i in range(a.pairs):
-        for j, t in enumerate(traces):
-            row = dict(trace=t, pair=i, seed=a.first_seed + i)
-            for backend in ["abc", "fib"] if (i + j) % 2 == 0 else ["fib", "abc"]:
-                v = subprocess.check_output(
-                    [
-                        binaries[backend, t in c_traces],
-                        t,
-                        str(a.samples),
-                        str(row["seed"]),
-                        str(cpu),
-                        str(other),
-                    ],
-                    text=True,
-                    timeout=240,
-                )
-                row[backend] = json.loads(v.strip().splitlines()[-1])
-            report["rows"].append(row)
-            a.out.write_text(json.dumps(report, indent=2) + "\n")
-            print(
-                t,
-                i + 1,
-                "abc/fib p50",
-                row["abc"]["p50"],
-                row["fib"]["p50"],
-                "p99.9",
-                row["abc"]["p999"],
-                row["fib"]["p999"],
-                flush=True,
+    exe = out / name
+    metadata = exe.with_suffix(".json")
+    if args.no_build:
+        info = json.loads(metadata.read_text())
+        if info["sha256"] != sha256(exe) or info["micron"] != MICRON:
+            raise ValueError(
+                f"{exe} differs from its build record or current micron pin"
             )
-    report["summary"] = summarize(report["rows"], a)
-    a.out.write_text(json.dumps(report, indent=2) + "\n")
-    raise SystemExit(0 if all(r["passes"] for r in report["summary"].values()) else 1)
+        if backend == "abc" and info["revision"] != ABC:
+            raise ValueError(f"{exe} uses a different abcmalloc pin")
+        return exe, info
+
+    out.mkdir(parents=True, exist_ok=True)
+    external = backend == "external"
+    tree = prepare("fib" if external else backend)
+    flags = ["-DABCMALLOC_DISABLE"]
+    if external:
+        flags.extend(["-DFIBMALLOC_BENCH_EXTERNAL_C", "-fno-builtin"])
+    elif c_api:
+        flags = ["-DFIBMALLOC_BENCH_C", "-fno-builtin"]
+    command = [
+        *shlex.split(os.environ.get("CXX", "g++")),
+        "-std=c++23",
+        "-O3",
+        "-march=native",
+        "-w",
+        "-pthread",
+        *flags,
+        "-DMICRON_ABCMALLOC_STD=1",
+        "-I" + str(tree),
+        *(["-DFIBMALLOC_BENCH_PROVISIONED"] if provisioned else []),
+        "-I" + str((BUILD / "reference" if backend == "abc" else ROOT) / "src"),
+        str(ROOT / "benches" / (program + ".cpp")),
+        "-o",
+        str(exe),
+    ]
+    if args.duck:
+        command = duck_command(args, name)
+    print(f"Building {name}", file=sys.stderr, flush=True)
+    subprocess.run(command, cwd=ROOT, check=True, stdout=sys.stderr)
+    info = {
+        "command": command,
+        "sha256": sha256(exe),
+        "micron": MICRON,
+        "compiler": subprocess.check_output(
+            ["g++" if args.duck else command[0], "--version"], text=True
+        ).splitlines()[0],
+    }
+    if not external and program != "fib_tree":
+        sections = subprocess.check_output(["readelf", "-SW", exe], text=True)
+        found = [b for b in ("abc", "fib") if f".micron.{b}malloc " in sections]
+        if found != [backend]:
+            raise RuntimeError(f"{exe}: unexpected allocator descriptor {found}")
+        info["headers"] = header_digest(backend)
+        if backend == "abc":
+            info["revision"] = ABC
+    metadata.write_text(json.dumps(info) + "\n")
+    return exe, info
+
+
+class Suite:
+    def __init__(self, args, peers):
+        self.args = args
+        self.peers = peers
+        self.drivers = {}
+        self.mode = "vs" if args.comparison else "local"
+        self.logs = LOGS / self.mode
+        self.logs.mkdir(parents=True, exist_ok=True)
+
+    def profiles(self, both=False):
+        fib = (
+            ["fib", "fib-provisioned"]
+            if both
+            else ["fib-provisioned" if self.args.hpc else "fib"]
+        )
+        return [*fib, *self.peers]
+
+    def driver(self, program, profile, c_api=False):
+        custom = self.peers.get(profile)
+        if isinstance(custom, Path):
+            return (
+                custom,
+                process_env(),
+                {"path": str(custom), "sha256": sha256(custom)},
+            )
+        backend, provisioned = MICRON_PROFILES.get(profile, ("external", False))
+        key = program, backend, provisioned, c_api and backend != "external"
+        if key not in self.drivers:
+            self.drivers[key] = compile_driver(self.args, *key)
+        exe, info = self.drivers[key]
+        env = process_env()
+        if backend == "external":
+            library, commit = self.peers[profile]
+            if profile != "glibc":
+                env["LD_PRELOAD"] = str(library)
+            if profile == "libumem":
+                env["LD_LIBRARY_PATH"] = str(library.parent)
+            symbols = ["malloc", "free"]
+            if program != "fib_growth":
+                symbols.append("posix_memalign")
+            if program == "allocation_profile":
+                symbols.append("malloc_usable_size")
+            info = dict(
+                info,
+                revision=commit,
+                **verify_bindings(exe, env, library, symbols, self.args.timeout),
+            )
+        return exe, env, info
+
+    def run(self, driver, *argv):
+        exe, env, _ = driver
+        return subprocess.check_output(
+            [exe, *map(str, argv)], env=env, text=True, timeout=self.args.timeout
+        )
+
+    def record(self, benchmark, section, op, profile, n, metrics, **extra):
+        return dict(
+            benchmark=benchmark,
+            section=section,
+            op=op,
+            impl=LABELS.get(profile, profile),
+            n=n,
+            cpu=self.args.cpu,
+            metrics=metrics,
+            **extra,
+        )
+
+
+def rotate(order, index):
+    offset = index % len(order)
+    return order[offset:] + order[:offset]
+
+
+def workloads(suite, traces):
+    args = suite.args
+    profiles = suite.profiles()
+    drivers = {
+        (p, c): suite.driver("fib_workloads", p, c)
+        for p in profiles
+        for c in sorted({trace in C_TRACES for trace in traces})
+    }
+    rows = []
+    for pair in range(args.pairs):
+        for index, trace in enumerate(traces):
+            order = rotate(profiles, pair + index)
+            row = {
+                "trace": trace,
+                "pair": pair,
+                "seed": args.first_seed + pair,
+                "order": order,
+            }
+            for profile in order:
+                driver = drivers[profile, trace in C_TRACES]
+                result = json.loads(
+                    suite.run(
+                        driver,
+                        trace,
+                        args.samples,
+                        row["seed"],
+                        args.cpu,
+                        args.other_cpu,
+                    )
+                )
+                if result["n"] != args.samples or result["ns"] <= 0:
+                    raise ValueError(
+                        f"{profile}: invalid sample count or time for {trace}"
+                    )
+                row[profile] = result
+            rows.append(row)
+
+    for trace in traces:
+        paired = [r for r in rows if r["trace"] == trace]
+        for profile in profiles:
+            samples = [
+                dict(
+                    pair=r["pair"],
+                    seed=r["seed"],
+                    position=r["order"].index(profile),
+                    **r[profile],
+                )
+                for r in paired
+            ]
+
+            def mid(key, samples=samples):
+                return median(sample[key] for sample in samples)
+
+            yield suite.record(
+                "workloads",
+                "warm workloads, median per process, latency in ticks",
+                trace,
+                profile,
+                args.samples,
+                {
+                    "p50": mid("p50"),
+                    "p99": mid("p99"),
+                    "p99.9": mid("p999"),
+                    "ns/op": mid("ns"),
+                    "peak KiB": mid("peak_kib"),
+                    "end KiB": mid("retained_kib"),
+                },
+                other_cpu=args.other_cpu,
+                samples=samples,
+                build=drivers[profile, trace in C_TRACES][2],
+            )
+            if profile != profiles[0]:
+                ratios = {
+                    label: median(r[profiles[0]][key] / r[profile][key] for r in paired)
+                    for key, label in (
+                        ("p50", "p50"),
+                        ("p999", "p99.9"),
+                        ("ns", "ns/op"),
+                        ("peak_kib", "peak RSS"),
+                    )
+                }
+                yield suite.record(
+                    "workloads",
+                    "median paired ratios, fibmalloc / peer, N in pairs",
+                    trace,
+                    profile,
+                    args.pairs,
+                    ratios,
+                )
+            if profile in MICRON_PROFILES:
+                yield suite.record(
+                    "workloads",
+                    "worker startup and warmup",
+                    trace,
+                    profile,
+                    8192,
+                    {
+                        "boot ticks": mid("boot_ticks"),
+                        "boot faults": mid("boot_minflt"),
+                        "warm ns": mid("warm_ns"),
+                        "warm faults": mid("warm_minflt"),
+                    },
+                )
+    if "abc" in profiles:
+        fib = profiles[0]
+        matched = [
+            {
+                "trace": r["trace"],
+                "pair": r["pair"],
+                "seed": r["seed"],
+                "order": r["order"],
+                "abc": r["abc"],
+                "fib": r[fib],
+            }
+            for r in rows
+        ]
+        report = {
+            "headers": drivers[fib, traces[0] in C_TRACES][2]["headers"],
+            "profile": "16 MiB per worker" if args.hpc else "default",
+            "cpus": [args.cpu, args.other_cpu],
+            "samples": args.samples,
+            "pairs": args.pairs,
+            "kernel": platform.release(),
+            "cpu_model": cpu_model(),
+            "loadavg": list(os.getloadavg()),
+            "compiler": drivers[fib, traces[0] in C_TRACES][2]["compiler"],
+            "rows": matched,
+            "summary": summarize(matched, args),
+        }
+        name = "provisioned" if args.hpc else "default"
+        (suite.logs / f"{name}.json").write_text(
+            json.dumps(report, allow_nan=False) + "\n"
+        )
+
+
+def tree(suite):
+    driver = suite.driver("fib_tree", "fib")
+    driver[1]["ABCMALLOC_BENCH_CPU"] = str(suite.args.cpu)
+    records = [json.loads(line) for line in suite.run(driver).splitlines()]
+    if [r["op"] for r in records] != ["init", "split", "fill"]:
+        raise ValueError("incomplete tree measurements")
+    for row in records:
+        yield suite.record(
+            "tree",
+            "Fibonacci tree, per tree or take/release pair",
+            row["op"],
+            "fib",
+            row["n"],
+            {"ns/op": row["wall"], "cpu ns/op": row.get("cpu")},
+            build=driver[2],
+        )

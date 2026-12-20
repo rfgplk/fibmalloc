@@ -8,7 +8,7 @@
 
 #include "bench_common.hpp"
 #include "../src/cmalloc.hpp"
-#include "../external/bbench/bench.hpp"
+#include <bbench/bench.hpp>
 
 static_assert(!abc::__default_multithread_safe, "single-thread bbench must compile with allocator locks disabled");
 

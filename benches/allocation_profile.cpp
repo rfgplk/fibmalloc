@@ -2,7 +2,7 @@
 // See LICENSE for details.
 #include "bench_common.hpp"
 
-#include "allocation_provider.hpp"
+#include "vs/allocation_provider.hpp"
 #include <initializer_list>
 #include <linux/perf_event.h>
 #include <memory>
@@ -374,6 +374,7 @@ memory(usize size, usize align, usize page, usize budget, bool fragmented)
 int
 main(int argc, char **argv)
 {
+  if ( argc == 2 && std::strcmp(argv[1], "--probe") == 0 ) return 0;
   if ( argc != 7 ) fail("usage: allocation_profile hot|fragmented|packed SIZE ALIGN CPU SAMPLES BUDGET");
   const bool warm = std::strcmp(argv[1], "hot") == 0;
   const bool fragmented = std::strcmp(argv[1], "fragmented") == 0;

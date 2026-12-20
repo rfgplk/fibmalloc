@@ -2,8 +2,8 @@
 // using the global malloc here would measure the same provider in every case
 #define ABCMALLOC_DISABLE 1
 
-#include "bench_common.hpp"
-#include "../src/cmalloc.hpp"
+#include "../bench_common.hpp"
+#include "../../src/cmalloc.hpp"
 
 static_assert(!abc::__default_multithread_safe, "single-thread comparison must compile with allocator locks disabled");
 

@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import re
 import statistics
-from check import CAPPED_SOAK_OPS, SOAK_BUDGET, cases
-from prepare import ABC, BUILD, MICRON, ROOT
+from check import CAPPED_SOAK_OPS, SOAK_BUDGET, cases, fixture_path
+from prepare import ABC, BIN, BUILD, MICRON, ROOT
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--bench", required=True, type=Path)
@@ -20,8 +20,8 @@ parser.add_argument("--extra", action="append", default=[], type=Path)
 parser.add_argument("--legacy", type=Path)
 parser.add_argument("--bulk-log", type=Path)
 args = parser.parse_args()
-out = ROOT / "validation"
-out.mkdir(exist_ok=True)
+out = ROOT / "logs/validation"
+out.mkdir(parents=True, exist_ok=True)
 bench = json.loads(args.bench.read_text())
 hpc = json.loads(args.hpc.read_text()) if args.hpc else None
 profiles = [bench, hpc] if hpc else [bench]
@@ -96,7 +96,7 @@ pending = [
 ]
 for (profile, label), row in native.items():
     if "soak" in label:
-        log = BUILD / "checks/fib" / profile / (label + ".log")
+        log = BIN / "checks/fib" / profile / (label + ".log")
         if log.is_file():
             lines = re.sub(
                 r"\x1b\[[0-9;]*m", "", log.read_text(errors="replace")
@@ -121,15 +121,29 @@ for (profile, label), row in native.items():
             ]
 extra = {}
 for path in args.extra:
-    extra[str(path.resolve().parent.relative_to(BUILD))] = json.loads(path.read_text())
+    base = BIN if path.resolve().is_relative_to(BIN) else BUILD
+    extra[str(path.resolve().parent.relative_to(base))] = json.loads(path.read_text())
 upstream = BUILD / "reference/tests"
 originals = [f for f in upstream.rglob("*") if f.is_file()]
-mismatches = [
-    str(f.relative_to(upstream))
-    for f in originals
-    if not (ROOT / "tests" / f.relative_to(upstream)).is_file()
-    or (ROOT / "tests" / f.relative_to(upstream)).read_bytes() != f.read_bytes()
-]
+
+
+def fixture_matches(path):
+    local = fixture_path(path.relative_to(upstream))
+    if not local.is_file():
+        return False
+    # The release already replaced the upstream three-line license notice.
+    expected = re.sub(
+        rb"//  Distributed under the Boost Software License, Version 1\.0\.\n"
+        rb"//  See accompanying file LICENSE(?:_1_0)?\.txt or copy at\n"
+        rb"//  http://www\.boost\.org/LICENSE_1_0\.txt",
+        b"// Distributed under the MIT License.\n// See LICENSE for details.",
+        path.read_bytes(),
+        count=1,
+    )
+    return local.read_bytes() in (path.read_bytes(), expected)
+
+
+mismatches = [str(f.relative_to(upstream)) for f in originals if not fixture_matches(f)]
 if mismatches:
     raise ValueError(f"Upstream tests changed: {mismatches}")
 details = dict(
@@ -154,7 +168,7 @@ def performance_table(run):
     passed = sum(v["passes"] for v in summary.values())
     result.extend(
         [
-            f"Of {len(summary)} workloads, {passed} met all three timing criteria. The run used {run['pairs']} alternating process pairs per workload "
+            f"Of {len(summary)} workloads, {passed} met all three timing criteria. The run used {run['pairs']} matched process pairs per workload "
             f"and {run['samples']:,} timed samples per process. The two workers were pinned to CPUs {run['cpus'][0]} and {run['cpus'][1]}.",
             "",
             "| Workload | abc p50 | fib p50 | abc p99.9 | fib p99.9 | fib p99.9 / p50 | Peak RSS abc / fib (MiB) | Pass |",
@@ -228,33 +242,23 @@ if args.growth:
         "",
         "## Cold arena growth",
         "",
-        f"Each of {growth['repeats']} processes per configuration starts with the boot hook, grows to 1,024 simultaneous 32 KiB allocations, and writes one byte on every 4 KiB page. The sampling clock includes allocation and writes. The runner queries mapped bytes after each timed sample. A publication is an increase in reported mapped bytes. All columns are medians across processes, and the p99.9 in each short phase is its observed maximum.",
+        f"Each of {growth['repeats']} processes per configuration grows to 1,024 simultaneous 32 KiB allocations and writes one byte on every 4 KiB page. The sampling clock includes allocation and writes. For micron allocators the runner calls the boot hook first and records increases in mapped bytes as publications. All columns are medians across processes. The p99.9 in each short phase is its observed maximum.",
         "",
         "| Worker | Live payload added | Minor faults | Publications | p50 ticks | p99.9 ticks | Ticks on publication |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for profile in ("abc", "fib", "fib-provisioned"):
+    for profile in dict.fromkeys(r["profile"] for r in growth["rows"]):
         for phase in ("first 8 MiB", "next 24 MiB"):
             rows = [
                 r
                 for r in growth["rows"]
                 if r["profile"] == profile and r["phase"] == phase
             ]
-            values = [
-                statistics.median(r[k] for r in rows)
-                for k in ("minor_faults", "publications", "p50", "p999")
-            ]
-            notes = [
-                r["publication_ticks"]
-                for r in rows
-                if r["publication_ticks"] is not None
-            ]
-            last = f"{statistics.median(notes):g}" if notes else "—"
-            lines.append(
-                f"| {profile} | {phase} | "
-                + " | ".join(f"{v:g}" for v in values)
-                + f" | {last} |"
-            )
+            cells = [profile, phase]
+            for key in ("minor_faults", "publications", "p50", "p999", "publication_ticks"):
+                values = [r[key] for r in rows if r[key] is not None]
+                cells.append(f"{statistics.median(values):g}" if values else "—")
+            lines.append("| " + " | ".join(cells) + " |")
     if "pooled" in growth:
         lines += [
             "",
@@ -276,7 +280,7 @@ lines += [
     "",
     "## Correctness",
     "",
-    f"The byte-for-byte reference comparison covers {len(originals)} upstream test and support files. The standalone correctness inventory contains 45 test programs. Nine historical drivers under tests/general are upstream benchmark targets. The core leak producer runs forever and is graded as a timed RSS observation. The intentional Doctor wild-pointer test must report SIGSEGV and terminate with that signal.",
+    f"The reference comparison allows only the release license notice change across {len(originals)} upstream test and support files. The standalone correctness inventory contains 45 test programs. Nine historical drivers under benches/general are upstream benchmark targets. The core leak producer runs forever and is graded as a timed RSS observation. The intentional Doctor wild-pointer test must report SIGSEGV and terminate with that signal.",
     "",
     f"At the requested endurance settings, {len(inventory) - len(pending)} of {len(inventory)} native workload and configuration cases passed. The four longest soaks use {SOAK_BUDGET:,} operations each. The randomized test divides its budget across all ten seeds. Both multithreaded tests retain the upstream 16 workers, and all four retain the upstream verification intervals.",
     "",
@@ -310,7 +314,7 @@ if args.legacy:
     )
     coverage = {}
     for backend in ("abc", "fib"):
-        log = args.legacy.parent / backend / "abcmalloc_bench.log"
+        log = args.legacy.parent / f"{backend}-abcmalloc_bench.log"
         if log.exists():
             coverage[backend] = dict(
                 re.findall(
@@ -359,13 +363,13 @@ if args.bulk_log:
             f"The original 8 GiB serial bulk test completed four million operations. Its peak requested payload was {live:,} bytes. The allocator reported {peak:,} bytes of peak backing and {end:,} bytes after teardown. These counters measure mappings."
             + residence,
         ]
-fib_stress = BUILD / "checks/fib/full/rigor/abcmalloc_stress.log"
+fib_stress = BIN / "checks/fib/full/rigor/abcmalloc_stress.log"
 if fib_stress.exists() and re.search(
     r"soft-checks failures:\s*1\b", fib_stress.read_text()
 ):
     lines += [
         "",
-        "Fibmalloc passes the hard assertions and reports one nonfatal fingerprint failure in the original stress test. Its random teardown writes each fingerprint using the original insertion index, then verifies it using the current array index after swap-removal. The additional stable-ID test checks every byte of 4,096 live allocations through random teardown. [Original assertion](../tests/rigor/abcmalloc_stress.cpp#L1408) [Stable-ID test](../tests/fib/teardown.cpp)",
+        "Fibmalloc passes the hard assertions and reports one nonfatal fingerprint failure in the original stress test. Its random teardown writes each fingerprint using the original insertion index, then verifies it using the current array index after swap-removal. The additional stable-ID test checks every byte of 4,096 live allocations through random teardown. [Original assertion](../../tests/rigor/abcmalloc_stress.cpp#L1408) [Stable-ID test](../../tests/snapshot/teardown.cpp)",
     ]
     outputs = [BUILD / "reference-stress.log", BUILD / "reference-debug-stress.log"]
     if all(

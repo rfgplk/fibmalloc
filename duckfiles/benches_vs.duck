@@ -1,0 +1,17 @@
+# Prepare .build/fib and .build/abc with scripts/prepare.py before building.
+# The Python runner selects these same commands with --duck.
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/vs fib_workloads-fib
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_BENCH_C -i .build/fib -i src -o bin/vs fib_workloads-fib-c
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/vs fib_workloads-fib-hpc
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_BENCH_C --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/vs fib_workloads-fib-c-hpc
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/abc -i .build/reference/src -o bin/vs fib_workloads-abc
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_BENCH_C -i .build/abc -i .build/reference/src -o bin/vs fib_workloads-abc-c
+build benches/fib_workloads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_EXTERNAL_C -i .build/fib -i src -o bin/vs fib_workloads-external
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/vs allocation_profile-fib
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/vs allocation_profile-fib-hpc
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/abc -i .build/reference/src -o bin/vs allocation_profile-abc
+build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_EXTERNAL_C -i .build/fib -i src -o bin/vs allocation_profile-external
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/vs fib_growth-fib
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/vs fib_growth-fib-hpc
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/abc -i .build/reference/src -o bin/vs fib_growth-abc
+build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_EXTERNAL_C -i .build/fib -i src -o bin/vs fib_growth-external

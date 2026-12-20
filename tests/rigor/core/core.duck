@@ -1,0 +1,2 @@
+# The leak fixture runs indefinitely. scripts/check.py monitors it.
+build tests/rigor/core --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor -o bin/rigor/core

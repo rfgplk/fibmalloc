@@ -1,6 +1,6 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
-#include "../../src/cmalloc.hpp"
+#include "../../../src/cmalloc.hpp"
 
 int
 main(int, char **, char **)

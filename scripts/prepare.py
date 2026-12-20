@@ -4,10 +4,12 @@
 import argparse
 import hashlib
 import os
+from pathlib import Path
 import shutil
 
 from standalone import MICRON, MICRON_URL, ROOT, export
 
+BIN = ROOT / "bin"
 BUILD = ROOT / ".build"
 ABC = "08b137fa36f75c73cf1ff38b4bf1e899bd855aad"
 ABC_URL = "https://github.com/rfgplk/abcmalloc.git"
@@ -22,11 +24,21 @@ def header_digest(backend):
     return digest.hexdigest()
 
 
+def preserve_cache(path):
+    from tempfile import mkdtemp
+
+    previous = Path(mkdtemp(prefix="previous-", dir=BUILD))
+    path.rename(previous / path.name)
+
+
 def archive(repo, url, revision, dest, paths):
     if (dest / ".revision").is_file() and (dest / ".revision").read_text() == revision:
         paths = [path for path in paths if not (dest / path).exists()]
         if not paths:
             return
+    elif dest.exists():
+        # Never unpack a new revision over hard links in an older export.
+        preserve_cache(dest)
     dest.mkdir(parents=True, exist_ok=True)
     export(repo, url, revision, dest, paths)
     (dest / ".revision").write_text(revision)
@@ -53,6 +65,9 @@ def prepare(name):
         ["src", "tests", "start", "external/x86", "external/arm"],
     )
     base = BUILD / name
+    marker = base / ".revision"
+    if base.exists() and (not marker.exists() or marker.read_text() != MICRON):
+        preserve_cache(base)
     if not (base / "src").exists():
         shutil.copytree(BUILD / "micron/src", base / "src", copy_function=os.link)
         (base / "micron").symlink_to("src")
@@ -68,6 +83,7 @@ def prepare(name):
     if (base / "tests").is_symlink():
         (base / "tests").unlink()
         shutil.copytree(BUILD / "micron/tests", base / "tests", copy_function=os.link)
+    marker.write_text(MICRON)
     return base
 
 

@@ -1,0 +1,2 @@
+# The original standalone programs exit zero. scripts/check.py grades them.
+build tests/smoke --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests -i tests/rigor -o bin/smoke

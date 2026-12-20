@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 from check import fixture_defines
-from prepare import BUILD, ROOT, prepare
+from prepare import BIN, ROOT, prepare
 
 ap = argparse.ArgumentParser()
 ap.add_argument("backend", choices=["abc", "fib"], default="fib", nargs="?")
@@ -54,13 +54,13 @@ if a.backend == "fib":
     ]
     for t in targets:
         cases.append(
-            (t, ROOT / "tests/fib/tree.cpp", "oracle", ["-DABCMALLOC_DISABLE"], 0)
+            (t, ROOT / "tests/snapshot/tree.cpp", "oracle", ["-DABCMALLOC_DISABLE"], 0)
         )
         for fixture in ("run_batch", "descriptor", "queue"):
             cases.append(
                 (
                     t,
-                    ROOT / f"tests/fib/{fixture}.cpp",
+                    ROOT / f"tests/snapshot/{fixture}.cpp",
                     "worker-policies",
                     policies,
                     0,
@@ -70,13 +70,13 @@ if a.backend == "fib":
     cases.append(
         (
             "--arm",
-            ROOT / "tests/fib/run_batch.cpp",
+            ROOT / "tests/snapshot/run_batch.cpp",
             "cached-worker",
             [*policies, '-DABCMALLOC_CONFIG_HEADER="config_amd64.hpp"'],
             0,
         )
     )
-dest = BUILD / "cross" / a.backend
+dest = BIN / "cross" / a.backend
 report = []
 for t, path, profile, defines, expected in cases:
     cxx, emu, flags = targets[t]

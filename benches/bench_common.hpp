@@ -1,6 +1,16 @@
 // keep reporting and cpu affinity setup outside the timed loops
 #pragma once
 
+#ifdef FIBMALLOC_BENCH_PROVISIONED
+#define FIBMALLOC_BYTES_PER_WORKER 16777216
+// 32 slots per supported small class, indexed by size / 32.
+#define FIBMALLOC_CLASS_DEMAND                                                                                                             \
+  { 0, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 0, 32, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0,  0,  32,                \
+    0, 0,  0,  0,  0,  0,  0,  32, 0,  0,  0,  0,  0,  0,  0,  32, 0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0,  32, 0,                 \
+    0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  32, 0,  0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 32, 0,  0,                 \
+    0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 32 }
+#endif
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>

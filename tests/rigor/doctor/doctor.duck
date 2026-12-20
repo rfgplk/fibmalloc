@@ -1,0 +1,2 @@
+# scripts/check.py checks the intentional SIGSEGV.
+build tests/rigor/doctor --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DOCTOR_HELP -i .build/fib -i tests/rigor -o bin/rigor/doctor
