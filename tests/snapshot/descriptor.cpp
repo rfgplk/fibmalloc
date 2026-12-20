@@ -56,8 +56,8 @@ live_slot(byte *p)
       }
       auto *address = field<const byte *>(r, d.off_address);
       const auto stride = field<u16>(r, d.off_stride);
-      if ( !stride || p < address ) return -1;
-      const usize slot = usize(p - address) / stride;
+      if ( p < address || (!stride && p != address) ) return -1;
+      const usize slot = stride ? usize(p - address) / stride : 0;
       if ( slot >= field<u16>(r, d.off_slots) ) return -1;
       return field<u8>(r, d.off_live + slot * d.live_slot_bytes);
     }
@@ -82,4 +82,14 @@ main()
   const auto &d = abc::__abc_inspect;
   if ( d.off_overflow_next > sizeof(node) - sizeof(node.next) || field<abc::__arena_node *>(&node, d.off_overflow_next) != &node ) return 4;
   if ( reinterpret_cast<uintptr_t>(&node) + d.off_overflow_arena != reinterpret_cast<uintptr_t>(&node.arena) ) return 5;
+
+  if constexpr ( abc::__default_per_class_free_cache ) {
+    auto *page = abc::alloc(4096);
+    if ( !page || live_slot(page) != 1 ) return 6;
+    abc::dealloc(page);
+    if ( live_slot(page) != 0 ) return 7;
+    auto *again = abc::alloc(4096);
+    if ( again != page || live_slot(again) != 1 ) return 8;
+    abc::dealloc(again);
+  }
 }

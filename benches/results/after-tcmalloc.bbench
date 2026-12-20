@@ -1,0 +1,103 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          90         117         177      185.97        4656        4528
+tiny16                  tcmalloc             1000000         180         219         486      286.86        7604        7536
+tiny32                  fibmalloc            1000000          90         120         312      192.06        4712        4584
+tiny32                  tcmalloc             1000000         180         225         660      301.27        7632        7564
+tiny64                  fibmalloc            1000000          90         120         591      176.82        4704        4576
+tiny64                  tcmalloc             1000000         183         216         657      292.16        7628        7560
+tiny128                 fibmalloc            1000000          90         117         219      159.22        4708        4580
+tiny128                 tcmalloc             1000000         180         222         672      240.01        7668        7600
+tiny256                 fibmalloc            1000000          90         117         255      149.72        4716        4588
+tiny256                 tcmalloc             1000000         180         216         576      234.55        7664        7596
+tiny512                 fibmalloc            1000000          93         117         297      173.12        4700        4572
+tiny512                 tcmalloc             1000000         180         219         681      277.30        7660        7592
+small-churn             fibmalloc            1000000         123         189         609      257.32        5304        5176
+small-churn             tcmalloc             1000000         183         243         669      279.80        7864        7796
+medium                  fibmalloc            1000000         126         225         621      211.93        7120        6992
+medium                  tcmalloc             1000000         183         261        4749      320.57        8256        8192
+page4k                  fibmalloc            1000000          90         117         273      187.56        4708        4580
+page4k                  tcmalloc             1000000         174         222        4947      308.11        7660        7592
+page8k                  fibmalloc            1000000          90         120         303      199.97        4708        4580
+page8k                  tcmalloc             1000000         180         345        5082      300.19        7668        7600
+page16k                 fibmalloc            1000000          90         117         282      202.89        4984        4856
+page16k                 tcmalloc             1000000         180        1542        4845      423.95        7660        7592
+page32k                 fibmalloc            1000000          90         117         291      209.31        5060        4932
+page32k                 tcmalloc             1000000         183        3168        4470      467.18        7680        7612
+page64k                 fibmalloc            1000000          90         117         189      176.19        5524        5396
+page64k                 tcmalloc             1000000         183        3333        4473      430.18        7676        7608
+aligned4k               fibmalloc            1000000         132         165         336      265.05        4724        4596
+aligned4k               tcmalloc             1000000         207         267        5061      354.93        7680        7612
+aligned64k              fibmalloc            1000000         132         165         348      213.23        5516        5388
+aligned64k              tcmalloc             1000000        1539        4626       21480     1988.50        7636        7568
+frame                   fibmalloc            1000000          87         153         501      199.88        6468        6340
+frame                   tcmalloc             1000000         105         171         528      205.47        8032        7968
+server                  fibmalloc            1000000         132         270         654      288.40        6596        6468
+server                  tcmalloc             1000000         183         249        2214      355.58        8136        8072
+compute                 fibmalloc            1000000         126         273         834      274.23       12068       11940
+compute                 tcmalloc             1000000         192        2832        5145      466.53        8408        8340
+extension               fibmalloc            1000000         105         312         804      240.29       19204       19076
+extension               tcmalloc             1000000         123        1338        4818      244.18        8772        8704
+remote                  fibmalloc            1000000         219         375        1557     4727.19        5320        5256
+remote                  tcmalloc             1000000         222         726        1773     5358.15        7988        7920
+c-small                 fibmalloc            1000000         126         189         564      252.81        6120        5992
+c-small                 tcmalloc             1000000         183         246         690      354.15        7876        7808
+posix4k                 fibmalloc            1000000         150         180         354      246.39        5684        5556
+posix4k                 tcmalloc             1000000         210         279        4917      391.56        7668        7600
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      586020           69      263936            2
+tiny32                  fibmalloc               8192      570552           69      276429            2
+tiny64                  fibmalloc               8192      582465           69      264631            2
+tiny128                 fibmalloc               8192      553335           69      269265            2
+tiny256                 fibmalloc               8192      546561           69      273030            2
+tiny512                 fibmalloc               8192      600042           69      271681            2
+small-churn             fibmalloc               8192      542133           69      537560          102
+medium                  fibmalloc               8192      582573           69     1209172          566
+page4k                  fibmalloc               8192      551667           69      259965            2
+page8k                  fibmalloc               8192      582402           69      283725            2
+page16k                 fibmalloc               8192      598407           69      390818           71
+page32k                 fibmalloc               8192      597063           69      445795          102
+page64k                 fibmalloc               8192      603672           69      607261          203
+aligned4k               fibmalloc               8192      598995           69      375099            2
+aligned64k              fibmalloc               8192      571659           69      702372          203
+frame                   fibmalloc               8192      585489           69      857680          394
+server                  fibmalloc               8192      600402           69     1032089          394
+compute                 fibmalloc               8192      648738           69    13265961         1587
+extension               fibmalloc               8192      607902           69    22460761         3622
+remote                  fibmalloc               8192      569277           69   106974912          117
+c-small                 fibmalloc               8192         777            0      523099          103
+posix4k                 fibmalloc               8192         825            0      415348           12
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  tcmalloc                   7        0.50        0.39        0.66        0.61
+tiny32                  tcmalloc                   7        0.50        0.61        0.60        0.62
+tiny64                  tcmalloc                   7        0.51        0.86        0.62        0.62
+tiny128                 tcmalloc                   7        0.50        0.37        0.61        0.61
+tiny256                 tcmalloc                   7        0.50        0.37        0.56        0.61
+tiny512                 tcmalloc                   7        0.51        0.35        0.67        0.61
+small-churn             tcmalloc                   7        0.68        0.93        0.83        0.67
+medium                  tcmalloc                   7        0.68        0.13        0.72        0.86
+page4k                  tcmalloc                   7        0.50        0.05        0.60        0.61
+page8k                  tcmalloc                   7        0.50        0.08        0.58        0.61
+page16k                 tcmalloc                   7        0.50        0.06        0.45        0.65
+page32k                 tcmalloc                   7        0.49        0.07        0.47        0.66
+page64k                 tcmalloc                   7        0.49        0.04        0.42        0.72
+aligned4k               tcmalloc                   7        0.64        0.07        0.70        0.61
+aligned64k              tcmalloc                   7        0.09        0.02        0.10        0.72
+frame                   tcmalloc                   7        0.83        0.97        0.90        0.81
+server                  tcmalloc                   7        0.70        0.29        0.84        0.81
+compute                 tcmalloc                   7        0.65        0.17        0.62        1.44
+extension               tcmalloc                   7        0.86        0.16        0.76        2.19
+remote                  tcmalloc                   7        0.99        0.84        1.13        0.66
+c-small                 tcmalloc                   7        0.69        0.82        0.74        0.78
+posix4k                 tcmalloc                   7        0.72        0.08        0.74        0.74
+
+=== done ===

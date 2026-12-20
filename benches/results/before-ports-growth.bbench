@@ -1,0 +1,17 @@
+=== fibmalloc comparison ===
+
+[cold growth, 32 KiB grants, latency in ticks]
+op                      impl                         N         p50       p99.9    switches  faults/run
+------------------------------------------------------------------------------------------------------
+first 8 MiB             fibmalloc                 8448    59500.50    26152815         121        3620
+next 24 MiB             fibmalloc                25344    58384.50    17247663         246        9086
+first 8 MiB             fibmalloc (16 MiB)        8448      882.00        7182           0           0
+next 24 MiB             fibmalloc (16 MiB)       25344    55608.00    17285544         248        7996
+first 8 MiB             mimalloc                  8448      132.00      505740           6           4
+next 24 MiB             mimalloc                 25344      132.00     3029088          50          12
+first 8 MiB             rpmalloc                  8448    40884.00    18144054          67        2050
+next 24 MiB             rpmalloc                 25344    41055.00    18590145         263        6147
+first 8 MiB             snmalloc                  8448    36780.00    16453131          75        2053
+next 24 MiB             snmalloc                 25344    36861.00    22036185         266        6159
+
+=== done ===

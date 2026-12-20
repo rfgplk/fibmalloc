@@ -1,0 +1,191 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          96         126         474      159.63        4728        4600
+tiny16                  mimalloc             1000000          96         120         330      143.00        6692        6564
+tiny16                  rpmalloc             1000000          75          96         249      129.78        4496        4432
+tiny16                  snmalloc             1000000          75          96         351      146.38        4776        4648
+tiny32                  fibmalloc            1000000          96         123         462      143.64        4720        4592
+tiny32                  mimalloc             1000000          96         138         333      163.87        6688        6560
+tiny32                  rpmalloc             1000000          75         108         285      132.47        4504        4440
+tiny32                  snmalloc             1000000          72          99         510      144.29        4712        4584
+tiny64                  fibmalloc            1000000          96         123         303      122.70        4720        4592
+tiny64                  mimalloc             1000000          96         183         303      128.21        6688        6560
+tiny64                  rpmalloc             1000000          75         123         174      121.69        4508        4444
+tiny64                  snmalloc             1000000          72         120         372      125.40        4788        4660
+tiny128                 fibmalloc            1000000          96         123         261      153.79        4724        4596
+tiny128                 mimalloc             1000000          99         201         384      135.76        6320        4732
+tiny128                 rpmalloc             1000000          75         129         213      137.29        4472        4408
+tiny128                 snmalloc             1000000          72         150         270      110.31        4788        4660
+tiny256                 fibmalloc            1000000          96         123         417      159.96        4700        4572
+tiny256                 mimalloc             1000000         102         201         585      162.43        6320        4740
+tiny256                 rpmalloc             1000000          75         132         471      146.05        4512        4448
+tiny256                 snmalloc             1000000          75         159         285      163.34        4792        4664
+tiny512                 fibmalloc            1000000          96         123         588      195.72        4680        4552
+tiny512                 mimalloc             1000000         102         204         597      185.92        6316        4736
+tiny512                 rpmalloc             1000000          78         111         321      149.43        4512        4448
+tiny512                 snmalloc             1000000          72         162         555      138.31        4768        4640
+small-churn             fibmalloc            1000000         132         201         624      190.03        5320        5192
+small-churn             mimalloc             1000000          84         261         612      125.59        6660        6532
+small-churn             rpmalloc             1000000          84         159         582      165.97        4712        4648
+small-churn             snmalloc             1000000          87         324         948      214.82        5044        4916
+medium                  fibmalloc            1000000         135         249         636      238.19        7120        6992
+medium                  mimalloc             1000000         126         270        1248      208.75        6736        6608
+medium                  rpmalloc             1000000          93         195         654      174.78        5168        5104
+medium                  snmalloc             1000000         117         315        1278      183.54        5272        5144
+page4k                  fibmalloc            1000000         114         150         354      179.26        4724        4596
+page4k                  mimalloc             1000000         147         207         438      222.27        6328        4812
+page4k                  rpmalloc             1000000          93         111         249      182.94        4516        4452
+page4k                  snmalloc             1000000          87         147         306      180.20        4792        4664
+page8k                  fibmalloc            1000000         111         150         321      161.61        4704        4576
+page8k                  mimalloc             1000000         144         204         411      244.55        6448        4820
+page8k                  rpmalloc             1000000          93         111         264      127.84        4532        4468
+page8k                  snmalloc             1000000          81         132         252      147.43        4784        4656
+page16k                 fibmalloc            1000000         111         153         333      131.51        5012        4884
+page16k                 mimalloc             1000000         144         201         525      173.64        6756        6628
+page16k                 rpmalloc             1000000          90         111         207      138.30        4528        4464
+page16k                 snmalloc             1000000          84         132         216      147.39        4792        4664
+page32k                 fibmalloc            1000000         111         150         321      168.04        5140        5012
+page32k                 mimalloc             1000000         147         207         627      156.70        6700        6572
+page32k                 rpmalloc             1000000          90         111         297      124.72        4528        4464
+page32k                 snmalloc             1000000          87         135         270      139.65        4804        4676
+page64k                 fibmalloc            1000000         111         153         465      155.32        5528        5400
+page64k                 mimalloc             1000000         144         210         579      183.90        6692        6564
+page64k                 rpmalloc             1000000          93         114         456      138.03        4528        4464
+page64k                 snmalloc             1000000          90         144         579      131.80        4800        4672
+aligned4k               fibmalloc            1000000         147         195         411      164.09        4984        4856
+aligned4k               mimalloc             1000000         246         327         798      254.89        6712        6584
+aligned4k               rpmalloc             1000000         132         156         615      154.46        4536        4472
+aligned4k               snmalloc             1000000         117         177         411      151.93        4820        4692
+aligned64k              fibmalloc            1000000         144         189         480      191.25        5544        5416
+aligned64k              mimalloc             1000000         243         318         723      312.22        6312        4812
+aligned64k              rpmalloc             1000000         162         195         543      175.00        4532        4468
+aligned64k              snmalloc             1000000         117         177         480      190.06        4804        4676
+frame                   fibmalloc            1000000          90         165         519      145.32        6468        6340
+frame                   mimalloc             1000000          66         246         582      130.62        6264        5832
+frame                   rpmalloc             1000000          63         141         405      110.48        4788        4724
+frame                   snmalloc             1000000          69         285         885      132.64        5132        5004
+server                  fibmalloc            1000000         138         243         717      201.05        6624        6496
+server                  mimalloc             1000000          93         297        1251      178.39        6388        6028
+server                  rpmalloc             1000000          93         228         729      162.16        5148        5084
+server                  snmalloc             1000000          96         333        1089      182.36        5280        5152
+compute                 fibmalloc            1000000         138         315         954      215.44       12140       12012
+compute                 mimalloc             1000000         165         762        1272      266.46       10832       10704
+compute                 rpmalloc             1000000          96         225         615      150.19        5084        5020
+compute                 snmalloc             1000000         126         594        1632      207.72        7916        7788
+extension               fibmalloc            1000000         108         345         846      165.19       19224       19096
+extension               mimalloc             1000000          93         864        1107      188.98       14912       14784
+extension               rpmalloc             1000000          84         297         666      109.60        5488        5424
+extension               snmalloc             1000000          78        3351       18729      408.83        6888        6760
+remote                  fibmalloc            1000000         234         411        1251     1336.55        5348        5284
+remote                  mimalloc             1000000         180        2256        5118     1661.36        6704        5952
+remote                  rpmalloc             1000000         150         660        1062     1880.11        4832        4768
+remote                  snmalloc             1000000         150        2631        7284     2091.52        5232        5168
+c-small                 fibmalloc            1000000         129         195         618      184.14        6140        6012
+c-small                 mimalloc             1000000          84         270         648      146.59        6648        6520
+c-small                 rpmalloc             1000000          84         159         573      137.91        4716        4648
+c-small                 snmalloc             1000000          87         327         942      170.74        5040        4912
+posix4k                 fibmalloc            1000000         186         243         684      212.08        5720        5592
+posix4k                 mimalloc             1000000         249         336         765      273.40        6708        6580
+posix4k                 rpmalloc             1000000         132         156         618      190.53        4532        4468
+posix4k                 snmalloc             1000000         117         177         594      173.63        4804        4676
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      618210           71      272893            2
+tiny32                  fibmalloc               8192      582219           71      276814            2
+tiny64                  fibmalloc               8192      583293           71      270746            2
+tiny128                 fibmalloc               8192      556203           71      283357            2
+tiny256                 fibmalloc               8192      601260           71      276053            2
+tiny512                 fibmalloc               8192      615651           71      276363            2
+small-churn             fibmalloc               8192      568452           71      569019          102
+medium                  fibmalloc               8192      569172           71     1221099          566
+page4k                  fibmalloc               8192      582726           71      335048            2
+page8k                  fibmalloc               8192      591675           71      340869            2
+page16k                 fibmalloc               8192      555387           71      460198           71
+page32k                 fibmalloc               8192      576162           71      488955          102
+page64k                 fibmalloc               8192      596961           71      651675          203
+aligned4k               fibmalloc               8192      585093           71      540525           60
+aligned64k              fibmalloc               8192      586443           71      759238          203
+frame                   fibmalloc               8192      598581           71      838680          394
+server                  fibmalloc               8192      561795           71     1132005          394
+compute                 fibmalloc               8192      604371           71     8878458         1587
+extension               fibmalloc               8192      590073           71    16908959         3622
+remote                  fibmalloc               8192      577581           71    33793193          119
+c-small                 fibmalloc               8192         651            0      544998          103
+posix4k                 fibmalloc               8192         798            0      553898           17
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  mimalloc                   7        1.00        0.93        1.12        0.71
+tiny16                  rpmalloc                   7        1.28        1.18        1.30        1.05
+tiny16                  snmalloc                   7        1.32        1.01        1.09        0.99
+tiny32                  mimalloc                   7        1.00        0.97        0.99        0.71
+tiny32                  rpmalloc                   7        1.28        1.59        1.04        1.05
+tiny32                  snmalloc                   7        1.33        1.00        1.10        0.99
+tiny64                  mimalloc                   7        1.00        0.98        0.89        0.70
+tiny64                  rpmalloc                   7        1.28        1.04        1.01        1.05
+tiny64                  snmalloc                   7        1.33        1.04        1.08        0.99
+tiny128                 mimalloc                   7        0.97        0.68        1.07        0.75
+tiny128                 rpmalloc                   7        1.28        1.04        1.12        1.06
+tiny128                 snmalloc                   7        1.33        1.03        1.21        0.99
+tiny256                 mimalloc                   7        0.94        0.70        1.10        0.75
+tiny256                 rpmalloc                   7        1.24        1.01        1.09        1.05
+tiny256                 snmalloc                   7        1.28        1.13        1.11        0.99
+tiny512                 mimalloc                   7        0.94        0.98        1.00        0.74
+tiny512                 rpmalloc                   7        1.23        1.09        1.19        1.04
+tiny512                 snmalloc                   7        1.32        1.04        1.25        0.98
+small-churn             mimalloc                   7        1.57        1.00        1.55        0.79
+small-churn             rpmalloc                   7        1.54        1.07        1.31        1.13
+small-churn             snmalloc                   7        1.52        0.64        1.07        1.05
+medium                  mimalloc                   7        1.10        0.45        1.02        1.06
+medium                  rpmalloc                   7        1.45        1.01        1.14        1.38
+medium                  snmalloc                   7        1.16        0.47        1.00        1.35
+page4k                  mimalloc                   7        0.78        0.69        0.94        0.75
+page4k                  rpmalloc                   7        1.23        1.46        1.09        1.05
+page4k                  snmalloc                   7        1.31        1.01        1.22        0.99
+page8k                  mimalloc                   7        0.77        0.67        0.83        0.73
+page8k                  rpmalloc                   7        1.23        1.22        1.10        1.04
+page8k                  snmalloc                   7        1.37        1.08        1.11        0.98
+page16k                 mimalloc                   7        0.77        0.73        0.81        0.75
+page16k                 rpmalloc                   7        1.23        1.30        1.04        1.11
+page16k                 snmalloc                   7        1.32        1.32        1.05        1.05
+page32k                 mimalloc                   7        0.79        0.58        1.10        0.77
+page32k                 rpmalloc                   7        1.26        1.02        1.25        1.13
+page32k                 snmalloc                   7        1.28        1.12        1.08        1.07
+page64k                 mimalloc                   7        0.77        0.80        0.82        0.82
+page64k                 rpmalloc                   7        1.21        1.06        1.09        1.22
+page64k                 snmalloc                   7        1.23        1.01        1.01        1.15
+aligned4k               mimalloc                   7        0.60        0.42        0.64        0.74
+aligned4k               rpmalloc                   7        1.12        0.78        1.06        1.10
+aligned4k               snmalloc                   7        1.26        1.03        1.12        1.04
+aligned64k              mimalloc                   7        0.59        0.62        0.65        0.87
+aligned64k              rpmalloc                   7        0.89        0.79        0.93        1.22
+aligned64k              snmalloc                   7        1.21        0.93        0.88        1.16
+frame                   mimalloc                   7        1.36        0.96        1.04        1.03
+frame                   rpmalloc                   7        1.38        1.39        1.19        1.36
+frame                   snmalloc                   7        1.30        0.57        1.14        1.26
+server                  mimalloc                   7        1.52        0.57        1.04        1.03
+server                  rpmalloc                   7        1.48        0.95        1.11        1.28
+server                  snmalloc                   7        1.47        0.65        1.13        1.26
+compute                 mimalloc                   7        0.84        0.76        0.91        1.12
+compute                 rpmalloc                   7        1.44        1.56        1.36        2.37
+compute                 snmalloc                   7        1.10        0.59        1.19        1.53
+extension               mimalloc                   7        1.17        0.77        0.93        1.29
+extension               rpmalloc                   7        1.29        1.27        1.49        3.50
+extension               snmalloc                   7        1.38        0.05        0.35        2.79
+remote                  mimalloc                   7        1.28        0.23        0.94        0.80
+remote                  rpmalloc                   7        1.56        1.09        0.84        1.11
+remote                  snmalloc                   7        1.53        0.17        0.77        1.02
+c-small                 mimalloc                   7        1.54        0.95        1.11        0.92
+c-small                 rpmalloc                   7        1.56        1.09        1.22        1.30
+c-small                 snmalloc                   7        1.48        0.64        1.07        1.22
+posix4k                 mimalloc                   7        0.75        0.89        0.77        0.85
+posix4k                 rpmalloc                   7        1.41        1.11        1.19        1.27
+posix4k                 snmalloc                   7        1.59        1.15        1.23        1.19
+
+=== done ===

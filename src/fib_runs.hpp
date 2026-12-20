@@ -131,14 +131,14 @@ template<> struct __fib_lengths<true> {
 struct __fib_run {
   __fib_window *window{};
   __fib_run *next{}, *prev{};
-  u8 live[128]{};
-  u64 dead[2]{}, vacant_bits[2]{};
   byte *address{};
   u32 capacity{}, reciprocal{};
   u16 node{}, stride{}, slots{}, used{}, retired{};
   u8 cls{}, tier{}, magazine{};
   bool listed{}, parked{}, temporal{}, trim{};
   u8 rank{};
+  u8 live[128]{};
+  u64 dead[2]{}, vacant_bits[2]{};
   __fib_deferred deferred{};
   [[no_unique_address]] __fib_lengths<__default_redzone> lengths{};
 
@@ -186,14 +186,21 @@ template<bool Batch> struct __fib_magazine;
 
 template<> struct __fib_magazine<false> {
   static constexpr unsigned depth = 48;
-  __fib_cached_slot slots[depth]{};
+  // keep the slot indices with the count to avoid padding each pair of pointers
   unsigned count{};
+  u8 indices[depth]{};
+
+  struct entry {
+    byte *ptr;
+    __fib_run *run;
+  } slots[depth]{};
 
   [[gnu::always_inline]] bool
   put(byte *p, __fib_run &r, unsigned slot) noexcept
   {
     if ( count == depth ) return false;
-    slots[count++] = { p, &r, slot };
+    indices[count] = u8(slot);
+    slots[count++] = { p, &r };
     return true;
   }
 
@@ -206,7 +213,8 @@ template<> struct __fib_magazine<false> {
   [[gnu::always_inline]] __fib_cached_slot
   take() noexcept
   {
-    return slots[--count];
+    const auto item = slots[--count];
+    return { item.ptr, item.run, indices[count] };
   }
 
   [[gnu::always_inline]] void
@@ -223,8 +231,10 @@ template<> struct __fib_magazine<false> {
       const auto slot = slots[i];
       if ( !inside(slot.run) ) continue;
       --slot.run->used;
-      slot.run->vacant_bits[slot.slot / 64] |= u64{ 1 } << (slot.slot % 64);
+      const auto index = indices[i];
+      slot.run->vacant_bits[index / 64] |= u64{ 1 } << (index % 64);
       slots[i] = slots[--count];
+      indices[i] = indices[count];
     }
   }
 };

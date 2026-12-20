@@ -412,15 +412,17 @@ __aligned_grant(usize alignment, usize size)
   };
   if ( alignment <= native_block_alignment ) return grant(size);
 
-  usize overhead;
+  // whole grants start on a unit boundary
+  // one alignment covers both the prefix and the padding
+  const usize overhead = alignment >= __fib_unit ? alignment : alignment - 1 + sizeof(__aligned_prefix);
   usize total;
-  if ( check_add_overflow(alignment - 1, sizeof(__aligned_prefix), overhead) || check_add_overflow(size, overhead, total) )
-    return { nullptr, 0 };
+  if ( check_add_overflow(size, overhead, total) ) return {};
   micron::__chunk<byte> raw = grant(total);
   if ( !raw.ptr ) [[unlikely]]
     return {};
   const uintptr_t first = reinterpret_cast<uintptr_t>(raw.ptr) + sizeof(__aligned_prefix);
-  const uintptr_t aligned = (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
+  const uintptr_t aligned = alignment == __fib_unit ? reinterpret_cast<uintptr_t>(raw.ptr) + __fib_unit
+                                                    : (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
   auto *prefix = reinterpret_cast<__aligned_prefix *>(aligned - sizeof(__aligned_prefix));
   prefix->raw = raw.ptr;
   prefix->guard = __aligned_guard(reinterpret_cast<const byte *>(aligned), raw.ptr);
@@ -657,6 +659,8 @@ free(void *ptr)
   }
   __fib_gate::owner access{ me->__gate };
   if ( me->__hot_pop(p) || me->__hint_pop(p) ) return;
+  if ( auto *raw = __aligned_from_block(p, me->__hot_base_of(p)) )
+    if ( me->__hot_pop(raw) ) return;
   auto *region = __fib_lookup(p);
   if ( !region ) return;
   auto *base = __arena::__containing_block(region, p);

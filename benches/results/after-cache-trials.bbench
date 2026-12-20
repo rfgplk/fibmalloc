@@ -1,0 +1,79 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny32                  fibmalloc            1000000          90         120         186      116.44        4712        4584
+tiny32                  bitmap               1000000          96         123         177      146.00        4692        4564
+tiny32                  wide                 1000000          93         120         261      133.97        4720        4592
+tiny32                  narrow               1000000          90         117         291      128.22        4720        4592
+small-churn             fibmalloc            1000000         123         186         597      178.75        5316        5188
+small-churn             bitmap               1000000         126         243         627      190.67        7740        7612
+small-churn             wide                 1000000         126         186         531      221.84        5336        5208
+small-churn             narrow               1000000         123         186         603      190.31        5296        5168
+medium                  fibmalloc            1000000         126         231         621      207.89        7068        6940
+medium                  bitmap               1000000         132         261         621      234.71        7116        6988
+medium                  wide                 1000000         126         192         609      215.78        7088        6960
+medium                  narrow               1000000         132         237         615      239.05        7060        6932
+page4k                  fibmalloc            1000000          90         117         291      152.46        4708        4580
+page4k                  bitmap               1000000          96         123         273      164.27        4700        4572
+page4k                  wide                 1000000          93         120         573      145.08        4728        4600
+page4k                  narrow               1000000          90         120         252      148.56        4700        4572
+frame                   fibmalloc            1000000          87         147         420      106.84        6444        6316
+frame                   bitmap               1000000          87         186         684      133.81        8508        8380
+frame                   wide                 1000000          87         156         573      139.95        6472        6344
+frame                   narrow               1000000          87         171         477      141.90        6460        6332
+server                  fibmalloc            1000000         129         222         639      174.42        6576        6448
+server                  bitmap               1000000         141         246         666      236.66        8448        8320
+server                  wide                 1000000         132         216         630      209.33        6588        6460
+server                  narrow               1000000         138         276         669      179.63        6596        6468
+compute                 fibmalloc            1000000         126         273         840      230.15       12076       11948
+compute                 bitmap               1000000         132         279         849      166.50       12040       11912
+compute                 wide                 1000000         126         276         810      186.82       12136       12008
+compute                 narrow               1000000         147         279         873      201.18       12124       11996
+extension               fibmalloc            1000000         108         312         774      136.08       19200       19072
+extension               bitmap               1000000         108         318         762      117.39       19188       19060
+extension               wide                 1000000         105         315         771      138.67       19200       19072
+extension               narrow               1000000         108         294         708      117.11       19188       19060
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny32                  fibmalloc               8192      571464           69      260540            2
+small-churn             fibmalloc               8192      570315           69      560007          102
+medium                  fibmalloc               8192      549147           69     1245431          566
+page4k                  fibmalloc               8192      559392           69      270640            2
+frame                   fibmalloc               8192      532014           69      985191          394
+server                  fibmalloc               8192      552963           69     1032933          394
+compute                 fibmalloc               8192      573321           69     9590768         1587
+extension               fibmalloc               8192      568296           69    17245521         3622
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny32                  bitmap                     7        0.97        1.03        0.89        1.00
+tiny32                  wide                       7        1.00        1.04        0.92        1.00
+tiny32                  narrow                     7        1.00        0.62        0.96        0.99
+small-churn             bitmap                     7        0.98        0.94        0.94        0.68
+small-churn             wide                       7        0.98        1.01        0.93        1.00
+small-churn             narrow                     7        1.00        0.99        0.96        1.00
+medium                  bitmap                     7        0.93        1.00        0.90        1.00
+medium                  wide                       7        1.00        1.01        1.04        1.00
+medium                  narrow                     7        0.95        0.96        1.06        1.00
+page4k                  bitmap                     7        0.94        1.00        0.91        1.00
+page4k                  wide                       7        0.97        0.81        0.94        0.99
+page4k                  narrow                     7        1.00        0.81        1.03        1.00
+frame                   bitmap                     7        1.00        0.59        0.93        0.76
+frame                   wide                       7        1.00        0.73        0.85        1.00
+frame                   narrow                     7        1.00        0.79        0.86        1.00
+server                  bitmap                     7        0.91        0.96        0.83        0.78
+server                  wide                       7        0.98        1.01        1.03        1.00
+server                  narrow                     7        0.93        0.97        1.08        1.00
+compute                 bitmap                     7        0.96        1.00        1.04        1.00
+compute                 wide                       7        1.00        1.06        1.22        1.00
+compute                 narrow                     7        0.86        0.96        0.95        1.00
+extension               bitmap                     7        0.97        1.03        1.10        1.00
+extension               wide                       7        1.03        1.03        1.02        1.00
+extension               narrow                     7        0.97        1.07        1.06        1.00
+
+=== done ===

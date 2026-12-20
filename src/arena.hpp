@@ -22,7 +22,21 @@ inline constexpr usize __remote_tombstone_size = ~usize{};
 
 class __arena
 {
+public:
+  __fib_gate __gate;
+
+private:
   using chunk = micron::__chunk<byte>;
+  static constexpr unsigned idle_poll_interval = 8;
+  unsigned remote_polls{ 1 };
+
+  struct last_slot {
+    byte *ptr{};
+    __fib_run *run{};
+    unsigned slot{};
+    bool available{};
+  } hot{};
+
   __fib_window *windows{}, *standby{};
   __fib_window *ranks[__fib_rank_count]{};
   usize inventory[__fib_rank_count]{};
@@ -42,15 +56,7 @@ class __arena
   bool provisioned{}, populate_write{ true }, temporal_used{};
   unsigned hint_class{ 1 };
   usize hint_filled{};
-  static constexpr unsigned idle_poll_interval = 8;
-  unsigned cadence{}, remote_polls{ 1 };
-
-  struct last_slot {
-    byte *ptr{};
-    __fib_run *run{};
-    unsigned slot{};
-    bool available{};
-  } hot{};
+  unsigned cadence{};
 
   struct run_hint {
     uintptr_t tag{};      // zero marks an empty hint
@@ -457,16 +463,25 @@ class __arena
     return r;
   }
 
-  // keep one freed slot here and return whole grants to their rank lists
+  // cached slots and whole grants stay charged to used with the live byte clear
   [[gnu::noinline]] void
   spill_hot() noexcept
   {
     auto item = hot;
     hot = {};
-    store_slot(item.ptr, *item.run, item.slot);
+    auto &r = *item.run;
+    if ( r.cls )
+      store_slot(item.ptr, r, item.slot);
+    else {
+      r.used = 0;
+      if ( parked_count[r.rank] == parked_limit )
+        release_run(r);
+      else
+        park(r);
+    }
   }
 
-  void
+  [[gnu::noinline]] void
   vacate_slot(__fib_run &r, unsigned slot) noexcept
   {
     r.vacant_bits[slot / 64] |= u64{ 1 } << (slot % 64);
@@ -496,7 +511,7 @@ class __arena
     if ( !recent[r.magazine].put(p, r, slot) ) vacate_slot(r, slot);
   }
 
-  [[gnu::always_inline]] chunk
+  [[gnu::noinline]] chunk
   take_slot(__fib_run *r, usize requested = 0) noexcept
   {
     const auto cls = r->cls;
@@ -856,7 +871,6 @@ class __arena
   }
 
 public:
-  __fib_gate __gate;
   __arena() = default;
   __arena(const __arena &) = delete;
   __arena &operator=(const __arena &) = delete;
@@ -960,8 +974,7 @@ public:
       if ( n && n < __fib_unit ) {
         if ( hot.available ) {
           auto &r = *hot.run;
-          // a request over capacity wraps past the reuse limit
-          if ( usize(r.capacity) - n <= n / 2 + 31 ) {
+          if ( r.cls && usize(r.capacity) - n <= n / 2 + 31 ) {
             hot.available = false;
             r.set(hot.slot, true);
             return { hot.ptr, r.capacity };
@@ -979,6 +992,12 @@ public:
         if ( auto *r = active[cls] ) return take_slot(r);
       } else if ( n >= __fib_unit && n <= __fib_direct_limit ) {
         const auto rank = __fib_ranks.entries[(n + __fib_unit - 1) / __fib_unit];
+        // a small slot can also have a capacity of 4096 bytes
+        if ( hot.available && !hot.run->cls && hot.run->rank == rank ) {
+          hot.available = false;
+          hot.run->set(0, true);
+          return { hot.ptr, hot.run->capacity };
+        }
         if ( auto *r = parked[rank] ) return take_parked(*r, rank);
       }
     }
@@ -992,10 +1011,6 @@ public:
       if ( p == hot.ptr && !hot.available ) {
         auto &r = *hot.run;
         if ( r.temporal ) return false;
-        if ( !r.cls ) {
-          hot.ptr = nullptr;
-          return cache_whole(r);
-        }
         if ( r.set(hot.slot, false) )
           purge(*r.window);
         else
@@ -1004,6 +1019,15 @@ public:
       }
     }
     return false;
+  }
+
+  [[gnu::always_inline]] byte *
+  __hot_base_of(byte *p) const noexcept
+  {
+    if constexpr ( hot_enabled )
+      if ( hot.ptr && !hot.available && reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(hot.ptr) < hot.run->capacity )
+        return hot.ptr;
+    return nullptr;
   }
 
   [[gnu::always_inline]] bool
@@ -1015,7 +1039,7 @@ public:
       if ( hint.tag == page + 1 ) {
         auto &r = *hint.run;
         if ( r.temporal ) return false;
-        if ( !r.cls ) return r.address == p && r.used && cache_whole(r);
+        if ( !r.cls ) return r.address == p && r.has(0) && cache_whole(r);
         const int slot = r.index(p);
         if ( slot >= 0 && r.has(slot) ) return cache_slot(p, r, unsigned(slot));
       }
@@ -1029,7 +1053,7 @@ public:
     if constexpr ( hot_enabled ) {
       if ( !range->direct && !range->frozen ) {
         auto *r = run_at(range, p);
-        if ( r && !r->cls && r->address == p && r->used && !r->temporal ) {
+        if ( r && !r->cls && r->address == p && r->has(0) && !r->temporal ) {
           remember_hint(p, r);
           if ( cache_whole(*r) ) return true;
         }
@@ -1227,7 +1251,7 @@ public:
     if ( hot.run && inside(hot.run) ) {
       if ( hot.available ) {
         --hot.run->used;
-        hot.run->vacant_bits[hot.slot / 64] |= u64{ 1 } << (hot.slot % 64);
+        if ( hot.run->cls ) hot.run->vacant_bits[hot.slot / 64] |= u64{ 1 } << (hot.slot % 64);
       }
       hot = {};
     }

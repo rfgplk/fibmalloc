@@ -1,0 +1,125 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                         N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+------------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc (16 MiB)     1000000          96         126         576      159.72       24248       24120
+tiny16                  abcmalloc              1000000         138         171         627      172.39        4660        4532
+tiny32                  fibmalloc (16 MiB)     1000000          96         126         591      172.71       24240       24112
+tiny32                  abcmalloc              1000000         138         171         624      223.15        4676        4548
+tiny64                  fibmalloc (16 MiB)     1000000          96         126         591      161.69       24252       24124
+tiny64                  abcmalloc              1000000         141         171         633      245.78        4672        4544
+tiny128                 fibmalloc (16 MiB)     1000000          96         126         579      150.73       24248       24120
+tiny128                 abcmalloc              1000000         138         174         624      191.95        4660        4532
+tiny256                 fibmalloc (16 MiB)     1000000          96         123         591      204.34       24240       24112
+tiny256                 abcmalloc              1000000         141         174         639      211.14        4660        4532
+tiny512                 fibmalloc (16 MiB)     1000000          96         123         288      203.78       24244       24116
+tiny512                 abcmalloc              1000000         138         171         621      213.34        4664        4536
+small-churn             fibmalloc (16 MiB)     1000000         135         216         681      248.87       24272       24144
+small-churn             abcmalloc              1000000         180         291         711      270.77        4760        4632
+medium                  fibmalloc (16 MiB)     1000000         138         267         702      255.23       24272       24144
+medium                  abcmalloc              1000000         180         249         699      279.99        5128        5000
+page4k                  fibmalloc (16 MiB)     1000000         114         150         342      180.02       24256       24128
+page4k                  abcmalloc              1000000         168         204         639      242.59        4720        4592
+page8k                  fibmalloc (16 MiB)     1000000         114         150         336      181.67       24208       24080
+page8k                  abcmalloc              1000000         168         204         657      253.84        4724        4596
+page16k                 fibmalloc (16 MiB)     1000000         114         153         354      155.85       24256       24128
+page16k                 abcmalloc              1000000         168         204         651      288.82        4704        4576
+page32k                 fibmalloc (16 MiB)     1000000         114         153         540      216.45       24244       24116
+page32k                 abcmalloc              1000000         165         201         663      230.69        4704        4576
+page64k                 fibmalloc (16 MiB)     1000000         114         147         612      207.28       24256       24128
+page64k                 abcmalloc              1000000         186         222         687      321.88        4700        4572
+aligned4k               fibmalloc (16 MiB)     1000000         147         189         639      228.37       24256       24128
+aligned4k               abcmalloc              1000000         192         234         684      273.88        4672        4544
+aligned64k              fibmalloc (16 MiB)     1000000         147         189         492      253.03       24260       24132
+aligned64k              abcmalloc              1000000         213         255         696      284.95        4716        4588
+frame                   fibmalloc (16 MiB)     1000000          90         180         588      159.10       24236       24108
+frame                   abcmalloc              1000000         135         258         639      177.86        4832        4704
+server                  fibmalloc (16 MiB)     1000000         144         276         750      222.65       24260       24132
+server                  abcmalloc              1000000         216         489        1011      328.95        5176        5048
+compute                 fibmalloc (16 MiB)     1000000         138         333        1011      248.12       24256       24128
+compute                 abcmalloc              1000000         279       11013       37509      937.59        9876        8692
+extension               fibmalloc (16 MiB)     1000000         114         360         858      162.50       24252       24124
+extension               abcmalloc              1000000         186         549        1083      202.28        6692        6564
+remote                  fibmalloc (16 MiB)     1000000         237         426        1872     3358.34       24460       24396
+remote                  abcmalloc              1000000         333         867        1269     3054.56        4972        4908
+c-small                 fibmalloc (16 MiB)     1000000         132         219         660      203.97       24264       24136
+c-small                 abcmalloc              1000000         192         312         705      274.81        4888        4760
+posix4k                 fibmalloc (16 MiB)     1000000         186         246         681      237.14       24280       24152
+posix4k                 abcmalloc              1000000         348         408         849      480.94        4944        4816
+
+[worker startup and warmup]
+op                      impl                         N  boot ticks  boot faults     warm ns  warm faults
+--------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc (16 MiB)        8192    68415198         4951      285156            2
+tiny16                  abcmalloc                 8192          33            0      566743           45
+tiny32                  fibmalloc (16 MiB)        8192    67469988         4951      275165            2
+tiny32                  abcmalloc                 8192          33            0      579995           45
+tiny64                  fibmalloc (16 MiB)        8192    83854617         4951      264013            2
+tiny64                  abcmalloc                 8192          33            0      553499           45
+tiny128                 fibmalloc (16 MiB)        8192    68983587         4951      271253            2
+tiny128                 abcmalloc                 8192          33            0      560990           45
+tiny256                 fibmalloc (16 MiB)        8192    67328649         4951      272640            2
+tiny256                 abcmalloc                 8192          33            0      611774           45
+tiny512                 fibmalloc (16 MiB)        8192    91805229         4951      270161            2
+tiny512                 abcmalloc                 8192          33            0      552805           45
+small-churn             fibmalloc (16 MiB)        8192    84289329         4951      416027            2
+small-churn             abcmalloc                 8192          33            0      780776           65
+medium                  fibmalloc (16 MiB)        8192    72786468         4951      427694            2
+medium                  abcmalloc                 8192          33            0      957265          129
+page4k                  fibmalloc (16 MiB)        8192    79989147         4951      310690            2
+page4k                  abcmalloc                 8192          33            0      632720           58
+page8k                  fibmalloc (16 MiB)        8192    91622550         4951      342137            2
+page8k                  abcmalloc                 8192          33            0      651969           57
+page16k                 fibmalloc (16 MiB)        8192    75196869         4951      323504            2
+page16k                 abcmalloc                 8192          27            0      626034           56
+page32k                 fibmalloc (16 MiB)        8192    64535448         4951      324170            2
+page32k                 abcmalloc                 8192          30            0      673777           55
+page64k                 fibmalloc (16 MiB)        8192    97006593         4951      332846            2
+page64k                 abcmalloc                 8192          33            0      724323           55
+aligned4k               fibmalloc (16 MiB)        8192    83403447         4951      413478            2
+aligned4k               abcmalloc                 8192          33            0      724783           58
+aligned64k              fibmalloc (16 MiB)        8192    62978847         4951      419184            2
+aligned64k              abcmalloc                 8192          33            0      808771           57
+frame                   fibmalloc (16 MiB)        8192    82153455         4951      272002            2
+frame                   abcmalloc                 8192          33            0      624705           78
+server                  fibmalloc (16 MiB)        8192    54888426         4951      444073            2
+server                  abcmalloc                 8192          36            0     1081428          141
+compute                 fibmalloc (16 MiB)        8192    60575955         4951      499527            2
+compute                 abcmalloc                 8192          33            0     8705251          852
+extension               fibmalloc (16 MiB)        8192    58667508         4951      374756            2
+extension               abcmalloc                 8192          36            0     1644091          557
+remote                  fibmalloc (16 MiB)        8192    54932094         4951    38432107           19
+remote                  abcmalloc                 8192          33            0    25199504           93
+c-small                 fibmalloc (16 MiB)        8192         870            0      383011            2
+c-small                 abcmalloc                 8192          30            0      610110           22
+posix4k                 fibmalloc (16 MiB)        8192        1008            0      546056            2
+posix4k                 abcmalloc                 8192          33            0     1082781           15
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  abcmalloc                  7        0.70        0.93        0.88        5.19
+tiny32                  abcmalloc                  7        0.70        0.93        0.84        5.19
+tiny64                  abcmalloc                  7        0.70        0.82        0.81        5.19
+tiny128                 abcmalloc                  7        0.68        0.75        0.80        5.20
+tiny256                 abcmalloc                  7        0.68        0.86        0.78        5.20
+tiny512                 abcmalloc                  7        0.70        0.71        0.81        5.20
+small-churn             abcmalloc                  7        0.77        0.94        0.71        5.09
+medium                  abcmalloc                  7        0.76        0.95        0.84        4.73
+page4k                  abcmalloc                  7        0.67        0.52        0.78        5.14
+page8k                  abcmalloc                  7        0.66        0.52        0.73        5.12
+page16k                 abcmalloc                  7        0.68        0.59        0.66        5.15
+page32k                 abcmalloc                  7        0.69        0.85        0.73        5.15
+page64k                 abcmalloc                  7        0.61        0.65        0.67        5.16
+aligned4k               abcmalloc                  7        0.75        0.93        0.93        5.18
+aligned64k              abcmalloc                  7        0.69        0.72        0.79        5.13
+frame                   abcmalloc                  7        0.67        0.93        0.80        5.02
+server                  abcmalloc                  7        0.66        0.80        0.57        4.68
+compute                 abcmalloc                  7        0.49        0.03        0.28        2.46
+extension               abcmalloc                  7        0.61        0.83        0.69        3.63
+remote                  abcmalloc                  7        0.71        1.50        0.76        4.92
+c-small                 abcmalloc                  7        0.69        0.93        0.87        4.97
+posix4k                 abcmalloc                  7        0.53        0.80        0.49        4.91
+
+=== done ===

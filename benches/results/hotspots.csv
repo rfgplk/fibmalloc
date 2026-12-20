@@ -1,0 +1,147 @@
+provider,trace,self_percent,object,symbol
+abc,page4k,45.25,fib_workloads-abc,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+abc,page4k,23.99,fib_workloads-abc,abc::__arena::__vmap_remove_at(unsigned char*) [clone .isra.0]
+abc,page4k,10.00,fib_workloads-abc,abc::balloc(unsigned long)
+abc,page4k,8.03,fib_workloads-abc,abc::__arena::__vmap_alloc(unsigned long)
+abc,page4k,7.06,fib_workloads-abc,abc::dealloc(unsigned char*)
+abc,page4k,5.08,fib_workloads-abc,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+abc,small-churn,44.78,fib_workloads-abc,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+abc,small-churn,21.52,fib_workloads-abc,abc::__arena::__vmap_remove_at(unsigned char*) [clone .isra.0]
+abc,small-churn,13.65,fib_workloads-abc,abc::__arena::__vmap_alloc(unsigned long)
+abc,small-churn,8.92,fib_workloads-abc,abc::balloc(unsigned long)
+abc,small-churn,6.45,fib_workloads-abc,abc::dealloc(unsigned char*)
+abc,small-churn,4.06,fib_workloads-abc,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+abc,tiny32,52.47,fib_workloads-abc,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+abc,tiny32,13.39,fib_workloads-abc,abc::__arena::__vmap_remove_at(unsigned char*) [clone .isra.0]
+abc,tiny32,11.26,fib_workloads-abc,abc::__arena::__vmap_alloc(unsigned long)
+abc,tiny32,9.98,fib_workloads-abc,abc::balloc(unsigned long)
+abc,tiny32,7.28,fib_workloads-abc,abc::dealloc(unsigned char*)
+abc,tiny32,4.94,fib_workloads-abc,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,compute,54.09,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,compute,22.11,fib_workloads-fib,abc::dealloc(unsigned char*)
+after,compute,17.02,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,compute,3.22,fib_workloads-fib,"abc::__route_dealloc_slow(abc::__arena*, unsigned char*, unsigned long) [clone .constprop.0] [clone .isra.0]"
+after,compute,2.84,fib_workloads-fib,"abc::__arena::__pop_known(unsigned char*, unsigned long, abc::__fib_region*) [clone .isra.0]"
+after,page4k,69.16,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,page4k,15.35,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,page4k,14.72,fib_workloads-fib,abc::dealloc(unsigned char*)
+after,posix4k,64.56,fib_workloads-fib-c,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,posix4k,15.08,fib_workloads-fib-c,abc::free(void*)
+after,posix4k,11.22,fib_workloads-fib-c,abc::balloc(unsigned long)
+after,posix4k,8.11,fib_workloads-fib-c,posix_memalign
+after,remote,50.81,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,remote,40.72,fib_workloads-fib,"std::thread::_State_impl<std::thread::_Invoker<std::tuple<(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)::{lambda()#1}> > >::_M_run()"
+after,remote,2.90,fib_workloads-fib,unsigned int abc::__arena::drain_remote<2u>() [clone .isra.0]
+after,remote,2.80,fib_workloads-fib,"abc::__route_dealloc_slow(abc::__arena*, unsigned char*, unsigned long) [clone .constprop.0] [clone .isra.0]"
+after,remote,2.14,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,remote,0.55,fib_workloads-fib,abc::dealloc(unsigned char*)
+after,small-churn,54.96,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,small-churn,25.36,fib_workloads-fib,abc::dealloc(unsigned char*)
+after,small-churn,18.83,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,tiny32,66.28,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+after,tiny32,17.73,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+after,tiny32,15.11,fib_workloads-fib,abc::dealloc(unsigned char*)
+before,compute,51.14,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,compute,21.52,fib_workloads-fib,abc::dealloc(unsigned char*)
+before,compute,12.63,fib_workloads-fib,abc::alloc(unsigned long)
+before,compute,6.03,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+before,compute,4.32,fib_workloads-fib,"abc::__arena::__pop_known(unsigned char*, unsigned long, abc::__fib_region*) [clone .isra.0]"
+before,compute,3.74,fib_workloads-fib,"abc::__route_dealloc_slow(abc::__arena*, unsigned char*, unsigned long) [clone .constprop.0] [clone .isra.0]"
+before,page4k,59.42,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,page4k,18.38,fib_workloads-fib,abc::alloc(unsigned long)
+before,page4k,17.28,fib_workloads-fib,abc::dealloc(unsigned char*)
+before,page4k,4.21,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+before,posix4k,51.41,fib_workloads-fib-c,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,posix4k,27.98,fib_workloads-fib-c,abc::free(void*)
+before,posix4k,13.01,fib_workloads-fib-c,abc::balloc(unsigned long)
+before,posix4k,6.73,fib_workloads-fib-c,posix_memalign
+before,remote,49.37,fib_workloads-fib,"std::thread::_State_impl<std::thread::_Invoker<std::tuple<(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)::{lambda()#1}> > >::_M_run()"
+before,remote,44.64,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,remote,1.56,fib_workloads-fib,abc::alloc(unsigned long)
+before,remote,1.50,fib_workloads-fib,"abc::__route_dealloc_slow(abc::__arena*, unsigned char*, unsigned long) [clone .constprop.0] [clone .isra.0]"
+before,remote,1.16,fib_workloads-fib,unsigned int abc::__arena::drain_remote<2u>() [clone .isra.0]
+before,remote,1.03,fib_workloads-fib,abc::__arena::consume(abc::__mpsc_free_payload)
+before,small-churn,52.59,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,small-churn,24.64,fib_workloads-fib,abc::dealloc(unsigned char*)
+before,small-churn,17.73,fib_workloads-fib,abc::alloc(unsigned long)
+before,small-churn,4.30,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+before,tiny32,66.36,fib_workloads-fib,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+before,tiny32,14.83,fib_workloads-fib,abc::dealloc(unsigned char*)
+before,tiny32,12.79,fib_workloads-fib,abc::alloc(unsigned long)
+before,tiny32,5.20,fib_workloads-fib,"(anonymous namespace)::obtain((anonymous namespace)::trace const&, unsigned int)"
+glibc,page4k,51.04,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+glibc,page4k,16.01,libc.so.6,_int_malloc
+glibc,page4k,6.29,libc.so.6,_int_free_merge_chunk
+glibc,page4k,6.22,libc.so.6,_int_free_maybe_trim.part.0
+glibc,page4k,6.05,libc.so.6,cfree@GLIBC_2.2.5
+glibc,page4k,4.21,libc.so.6,__libc_malloc2
+glibc,page4k,3.14,libc.so.6,malloc
+glibc,page4k,2.85,libc.so.6,systrim.constprop.0
+glibc,page4k,1.51,libc.so.6,_int_free_create_chunk
+glibc,page4k,1.28,libc.so.6,_int_free_chunk
+glibc,page4k,0.57,fib_workloads-external,free@plt
+glibc,small-churn,69.58,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+glibc,small-churn,15.91,libc.so.6,cfree@GLIBC_2.2.5
+glibc,small-churn,11.92,libc.so.6,malloc
+glibc,small-churn,0.76,fib_workloads-external,malloc@plt
+glibc,small-churn,0.64,fib_workloads-external,free@plt
+glibc,tiny32,73.73,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+glibc,tiny32,13.37,libc.so.6,cfree@GLIBC_2.2.5
+glibc,tiny32,10.44,libc.so.6,malloc
+glibc,tiny32,0.83,fib_workloads-external,malloc@plt
+glibc,tiny32,0.66,fib_workloads-external,free@plt
+gperftools,page4k,72.49,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+gperftools,page4k,14.34,libtcmalloc.so.4.6.5,tc_deletearray
+gperftools,page4k,10.30,libtcmalloc.so.4.6.5,tc_malloc
+gperftools,page4k,0.72,fib_workloads-external,malloc@plt
+gperftools,page4k,0.63,fib_workloads-external,free@plt
+gperftools,small-churn,70.14,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+gperftools,small-churn,14.04,libtcmalloc.so.4.6.5,tc_malloc
+gperftools,small-churn,13.28,libtcmalloc.so.4.6.5,tc_deletearray
+gperftools,small-churn,0.66,fib_workloads-external,free@plt
+gperftools,small-churn,0.51,fib_workloads-external,malloc@plt
+gperftools,tiny32,72.85,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+gperftools,tiny32,14.72,libtcmalloc.so.4.6.5,tc_deletearray
+gperftools,tiny32,9.66,libtcmalloc.so.4.6.5,tc_malloc
+gperftools,tiny32,0.85,fib_workloads-external,free@plt
+gperftools,tiny32,0.51,fib_workloads-external,malloc@plt
+tcmalloc,page4k,42.88,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc,page4k,13.79,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::alloc_small_sampled_hooks_or_perthread(unsigned long, unsigned long, tcmalloc::tcmalloc_internal::DynamicPolicy, long) [clone .constprop.0]"
+tcmalloc,page4k,9.65,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc,page4k,9.34,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeWithHooksOrPerThread(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,page4k,8.48,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc,page4k,6.12,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>::pointer_type tcmalloc::tcmalloc_internal::slow_alloc_small<tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy> >(unsigned long, unsigned int, tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>) [clone .isra.0]"
+tcmalloc,page4k,2.71,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeSmallSlow(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,page4k,0.52,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::SampleifyAllocation(tcmalloc::tcmalloc_internal::Static&, tcmalloc::tcmalloc_internal::DynamicPolicy, unsigned long, unsigned long, unsigned long, tcmalloc::tcmalloc_internal::Range, bool)"
+tcmalloc-percpu,page4k,60.76,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc-percpu,page4k,17.66,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc-percpu,page4k,13.72,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc-percpu,page4k,0.72,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::SampleifyAllocation(tcmalloc::tcmalloc_internal::Static&, tcmalloc::tcmalloc_internal::DynamicPolicy, unsigned long, unsigned long, unsigned long, tcmalloc::tcmalloc_internal::Range, bool)"
+tcmalloc-percpu,page4k,0.59,fib_workloads-external,free@plt
+tcmalloc-percpu,small-churn,60.13,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc-percpu,small-churn,17.90,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc-percpu,small-churn,14.71,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc-percpu,small-churn,0.99,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::CpuCache<tcmalloc::tcmalloc_internal::StaticForwarder<tcmalloc::tcmalloc_internal::Static, tcmalloc::tcmalloc_internal::tc_globals> >::DeallocateSlowNoHooks(void*, unsigned long)"
+tcmalloc-percpu,small-churn,0.85,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::CpuCache<tcmalloc::tcmalloc_internal::StaticForwarder<tcmalloc::tcmalloc_internal::Static, tcmalloc::tcmalloc_internal::tc_globals> >::Refill(int, unsigned long)"
+tcmalloc-percpu,small-churn,0.67,[unknown],0000000000000000
+tcmalloc-percpu,small-churn,0.50,fib_workloads-external,free@plt
+tcmalloc-percpu,tiny32,64.35,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc-percpu,tiny32,19.21,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc-percpu,tiny32,13.48,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc-percpu,tiny32,0.82,fib_workloads-external,free@plt
+tcmalloc,small-churn,43.59,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc,small-churn,16.42,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::alloc_small_sampled_hooks_or_perthread(unsigned long, unsigned long, tcmalloc::tcmalloc_internal::DynamicPolicy, long) [clone .constprop.0]"
+tcmalloc,small-churn,11.68,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc,small-churn,9.31,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeWithHooksOrPerThread(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,small-churn,7.43,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc,small-churn,5.44,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>::pointer_type tcmalloc::tcmalloc_internal::slow_alloc_small<tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy> >(unsigned long, unsigned int, tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>) [clone .isra.0]"
+tcmalloc,small-churn,2.64,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeSmallSlow(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,small-churn,0.60,fib_workloads-external,free@plt
+tcmalloc,tiny32,45.60,fib_workloads-external,"(anonymous namespace)::workload((anonymous namespace)::trace const&, unsigned int, int, bool)"
+tcmalloc,tiny32,14.98,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::alloc_small_sampled_hooks_or_perthread(unsigned long, unsigned long, tcmalloc::tcmalloc_internal::DynamicPolicy, long) [clone .constprop.0]"
+tcmalloc,tiny32,10.41,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeWithHooksOrPerThread(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,tiny32,10.02,libgoogle_tcmalloc.so,TCMallocInternalCfree
+tcmalloc,tiny32,7.89,libgoogle_tcmalloc.so,TCMallocInternalMalloc
+tcmalloc,tiny32,6.40,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>::pointer_type tcmalloc::tcmalloc_internal::slow_alloc_small<tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy> >(unsigned long, unsigned int, tcmalloc::tcmalloc_internal::TCMallocPolicy<tcmalloc::tcmalloc_internal::MallocOomPolicy, tcmalloc::tcmalloc_internal::MallocAlignPolicy, tcmalloc::tcmalloc_internal::NonArrayPolicy, tcmalloc::tcmalloc_internal::AllocationAccessHotPolicy, tcmalloc::tcmalloc_internal::InvokeHooksPolicy, tcmalloc::tcmalloc_internal::NonSizeReturningPolicy, tcmalloc::tcmalloc_internal::LocalNumaPartitionPolicy, tcmalloc::tcmalloc_internal::DefaultPartitionPolicy>) [clone .isra.0]"
+tcmalloc,tiny32,2.48,libgoogle_tcmalloc.so,"tcmalloc::tcmalloc_internal::FreeSmallSlow(void*, std::optional<unsigned long>, unsigned long)"
+tcmalloc,tiny32,0.54,fib_workloads-external,malloc@plt

@@ -1,0 +1,98 @@
+[
+  {
+    "benchmark": "tree",
+    "section": "Fibonacci tree, per tree or take/release pair",
+    "op": "init",
+    "impl": "fibmalloc",
+    "n": 256,
+    "cpu": 2,
+    "metrics": {
+      "ns/op": 16.684,
+      "cpu ns/op": null
+    },
+    "build": {
+      "command": [
+        "g++",
+        "-std=c++23",
+        "-O3",
+        "-march=native",
+        "-w",
+        "-pthread",
+        "-DABCMALLOC_DISABLE",
+        "-DMICRON_ABCMALLOC_STD=1",
+        "-I/code/C++/fibmalloc/.build/fib",
+        "-I/code/C++/fibmalloc/src",
+        "/code/C++/fibmalloc/benches/fib_tree.cpp",
+        "-o",
+        "/code/C++/fibmalloc/bin/benches/fib_tree-fib"
+      ],
+      "sha256": "55f16b589f4ff669173ddbe343acbbe5bceccd7cf2fc0cba4e061181058dd554",
+      "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+      "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)"
+    }
+  },
+  {
+    "benchmark": "tree",
+    "section": "Fibonacci tree, per tree or take/release pair",
+    "op": "split",
+    "impl": "fibmalloc",
+    "n": 250000,
+    "cpu": 2,
+    "metrics": {
+      "ns/op": 247.091,
+      "cpu ns/op": 53.228
+    },
+    "build": {
+      "command": [
+        "g++",
+        "-std=c++23",
+        "-O3",
+        "-march=native",
+        "-w",
+        "-pthread",
+        "-DABCMALLOC_DISABLE",
+        "-DMICRON_ABCMALLOC_STD=1",
+        "-I/code/C++/fibmalloc/.build/fib",
+        "-I/code/C++/fibmalloc/src",
+        "/code/C++/fibmalloc/benches/fib_tree.cpp",
+        "-o",
+        "/code/C++/fibmalloc/bin/benches/fib_tree-fib"
+      ],
+      "sha256": "55f16b589f4ff669173ddbe343acbbe5bceccd7cf2fc0cba4e061181058dd554",
+      "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+      "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)"
+    }
+  },
+  {
+    "benchmark": "tree",
+    "section": "Fibonacci tree, per tree or take/release pair",
+    "op": "fill",
+    "impl": "fibmalloc",
+    "n": 249879,
+    "cpu": 2,
+    "metrics": {
+      "ns/op": 45.477,
+      "cpu ns/op": 13.673
+    },
+    "build": {
+      "command": [
+        "g++",
+        "-std=c++23",
+        "-O3",
+        "-march=native",
+        "-w",
+        "-pthread",
+        "-DABCMALLOC_DISABLE",
+        "-DMICRON_ABCMALLOC_STD=1",
+        "-I/code/C++/fibmalloc/.build/fib",
+        "-I/code/C++/fibmalloc/src",
+        "/code/C++/fibmalloc/benches/fib_tree.cpp",
+        "-o",
+        "/code/C++/fibmalloc/bin/benches/fib_tree-fib"
+      ],
+      "sha256": "55f16b589f4ff669173ddbe343acbbe5bceccd7cf2fc0cba4e061181058dd554",
+      "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+      "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)"
+    }
+  }
+]

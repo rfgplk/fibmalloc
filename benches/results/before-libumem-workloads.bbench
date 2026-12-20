@@ -1,0 +1,103 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          96         123         291      170.15        4716        4588
+tiny16                  libumem              1000000         165         201         645      251.76        6140        6068
+tiny32                  fibmalloc            1000000          96         123         258      187.71        4720        4592
+tiny32                  libumem              1000000         165         204         642      244.01        6136        6064
+tiny64                  fibmalloc            1000000          96         123         588      174.09        4724        4596
+tiny64                  libumem              1000000         168         201         663      256.42        6144        6072
+tiny128                 fibmalloc            1000000          96         123         567      159.10        4704        4576
+tiny128                 libumem              1000000         165         204         666      229.55        6140        6068
+tiny256                 fibmalloc            1000000          93         123         489      183.07        4704        4576
+tiny256                 libumem              1000000         168         201         651      256.83        6140        6072
+tiny512                 fibmalloc            1000000          96         123         309      161.15        4684        4556
+tiny512                 libumem              1000000         168         204         648      218.52        6108        6040
+small-churn             fibmalloc            1000000         132         201         639      226.31        5336        5208
+small-churn             libumem              1000000         177         312         792      296.19        6308        6240
+medium                  fibmalloc            1000000         135         252         669      245.01        7152        7024
+medium                  libumem              1000000         213         363         948      320.11        6672        6608
+page4k                  fibmalloc            1000000         111         150         342      202.35        4720        4592
+page4k                  libumem              1000000         165         204         654      253.61        6104        6036
+page8k                  fibmalloc            1000000         111         153         612      179.58        4728        4600
+page8k                  libumem              1000000         930        1401        1962     1168.96        6168        6096
+page16k                 fibmalloc            1000000         111         153         429      163.09        4996        4868
+page16k                 libumem              1000000         963        1443        1983     1009.71        6180        6108
+page32k                 fibmalloc            1000000         111         153         591      141.07        5124        4996
+page32k                 libumem              1000000         957        1377        2328      841.23        6176        6104
+page64k                 fibmalloc            1000000         111         153         600      150.06        5476        5348
+page64k                 libumem              1000000         936        1368        2136      995.93        6176        6104
+aligned4k               fibmalloc            1000000         147         192         618      162.05        4968        4840
+aligned4k               libumem              1000000         633        1008        1437      761.48        6160        6088
+aligned64k              fibmalloc            1000000         144         198         639      198.47        5540        5412
+aligned64k              libumem              1000000         687        1038        1581      737.62        6152        6080
+frame                   fibmalloc            1000000          90         162         537      150.79        6480        6352
+frame                   libumem              1000000         105         231         618      154.53        6412        6348
+server                  fibmalloc            1000000         141         270         723      193.39        6604        6476
+server                  libumem              1000000         180         339         837      260.00        6528        6464
+compute                 fibmalloc            1000000         135         333        1020      210.73       12128       12000
+compute                 libumem              1000000         399        1170        2184      513.53        6780        6712
+extension               fibmalloc            1000000         108         426         960      201.06       19208       19080
+extension               libumem              1000000         204         756        1458      363.49        7260        7188
+remote                  fibmalloc            1000000         234         420        1491     3886.10        5348        5284
+remote                  libumem              1000000         252        1398        4026     2092.94        9020        8948
+c-small                 fibmalloc            1000000         132         201         648      246.50        6120        5992
+c-small                 libumem              1000000         180         321         786      290.28        6316        6248
+posix4k                 fibmalloc            1000000         186         234         669      228.52        5712        5584
+posix4k                 libumem              1000000         648         870        1365      609.76        6164        6092
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      628899           71      278737            2
+tiny32                  fibmalloc               8192      534312           71      280171            2
+tiny64                  fibmalloc               8192      586500           71      270926            2
+tiny128                 fibmalloc               8192      569010           71      281745            2
+tiny256                 fibmalloc               8192      601980           71      271412            2
+tiny512                 fibmalloc               8192      551460           71      270672            2
+small-churn             fibmalloc               8192      591504           71      569186          102
+medium                  fibmalloc               8192      585066           71     1258440          566
+page4k                  fibmalloc               8192      584919           71      326765            2
+page8k                  fibmalloc               8192      548247           71      350056            2
+page16k                 fibmalloc               8192      571830           71      469369           71
+page32k                 fibmalloc               8192      571185           71      484191          102
+page64k                 fibmalloc               8192      547818           71      650575          203
+aligned4k               fibmalloc               8192      571479           71      544356           60
+aligned64k              fibmalloc               8192      577473           71      775669          203
+frame                   fibmalloc               8192      572820           71      923276          394
+server                  fibmalloc               8192      577500           71     1068002          394
+compute                 fibmalloc               8192      554880           71     7544660         1587
+extension               fibmalloc               8192      590289           71    20177109         3622
+remote                  fibmalloc               8192      589683           71    42373671          119
+c-small                 fibmalloc               8192        1047            0      566425          103
+posix4k                 fibmalloc               8192         591            0      568166           17
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  libumem                    7        0.58        0.45        0.76        0.77
+tiny32                  libumem                    7        0.58        0.43        0.71        0.77
+tiny64                  libumem                    7        0.57        0.89        0.77        0.77
+tiny128                 libumem                    7        0.57        0.87        0.67        0.77
+tiny256                 libumem                    7        0.56        0.88        0.71        0.77
+tiny512                 libumem                    7        0.56        0.85        0.64        0.77
+small-churn             libumem                    7        0.74        0.87        0.70        0.85
+medium                  libumem                    7        0.62        0.68        0.75        1.07
+page4k                  libumem                    7        0.67        0.54        0.86        0.77
+page8k                  libumem                    7        0.12        0.33        0.16        0.76
+page16k                 libumem                    7        0.12        0.21        0.16        0.81
+page32k                 libumem                    7        0.12        0.14        0.16        0.83
+page64k                 libumem                    7        0.12        0.16        0.16        0.89
+aligned4k               libumem                    7        0.23        0.43        0.26        0.81
+aligned64k              libumem                    7        0.21        0.21        0.23        0.90
+frame                   libumem                    7        0.86        0.87        0.93        1.01
+server                  libumem                    7        0.78        0.94        0.88        1.01
+compute                 libumem                    7        0.34        0.45        0.41        1.79
+extension               libumem                    7        0.53        0.67        0.54        2.64
+remote                  libumem                    7        0.93        0.37        1.76        0.59
+c-small                 libumem                    7        0.73        0.85        0.90        0.97
+posix4k                 libumem                    7        0.29        0.49        0.36        0.93
+
+=== done ===

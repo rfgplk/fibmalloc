@@ -20,36 +20,46 @@ class __fib_gate
   bool active{}, requested{};
   const bool expedited = __default_multithread_safe && micron::posix::membarrier(register_expedited, 0, 0) == 0;
 
+  [[gnu::always_inline]] bool
+  enter() noexcept
+  {
+    micron::atom::store(&active, true, micron::atomic_release);
+    if ( expedited ) [[likely]]
+      micron::atom::signal_fence(micron::atomic_seq_cst);
+    else
+      micron::atom::thread_fence(micron::atomic_seq_cst);
+    return !micron::atom::load(&requested, micron::atomic_acquire);
+  }
+
+  [[gnu::cold, gnu::noinline]] void
+  yield_to_borrower() noexcept
+  {
+    do {
+      micron::atom::store(&active, false, micron::atomic_release);
+      while ( micron::atom::load(&requested, micron::atomic_acquire) ) __cpu_pause();
+    } while ( !enter() );
+  }
+
 public:
   class owner
   {
     __fib_gate &g;
-    bool outer{};
+    bool nested{};
 
   public:
     [[gnu::always_inline]] explicit owner(__fib_gate &gate) noexcept : g(gate)
     {
       if constexpr ( __default_multithread_safe ) {
-        if ( micron::atom::load(&g.active, micron::atomic_relaxed) ) return;
-        outer = true;
-        for ( ;; ) {
-          micron::atom::store(&g.active, true, micron::atomic_release);
-          if ( !g.expedited )
-            micron::atom::thread_fence(micron::atomic_seq_cst);
-          else
-            micron::atom::signal_fence(micron::atomic_seq_cst);
-          if ( !micron::atom::load(&g.requested, micron::atomic_acquire) ) [[likely]]
-            break;
-          micron::atom::store(&g.active, false, micron::atomic_release);
-          while ( micron::atom::load(&g.requested, micron::atomic_acquire) ) __cpu_pause();
-        }
+        // only the outer guard can hand the arena to a waiting borrower
+        nested = micron::atom::load(&g.active, micron::atomic_relaxed);
+        if ( !g.enter() && !nested ) [[unlikely]]
+          g.yield_to_borrower();
       }
     }
 
     [[gnu::always_inline]] ~owner()
     {
-      if constexpr ( __default_multithread_safe )
-        if ( outer ) micron::atom::store(&g.active, false, micron::atomic_release);
+      if constexpr ( __default_multithread_safe ) micron::atom::store(&g.active, nested, micron::atomic_release);
     }
 
     owner(const owner &) = delete;

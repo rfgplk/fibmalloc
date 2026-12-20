@@ -1,0 +1,33 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+c-small                 fibmalloc            1000000         126         189         606      238.72        6072        5944
+c-small                 before               1000000         132         195         621      271.78        6132        6004
+c-small                 abcmalloc            1000000         189         276         690      287.68        4944        4816
+c-small                 gperftools           1000000          84         132         408      186.97        8764        8636
+posix4k                 fibmalloc            1000000         150         180         426      280.77        5672        5544
+posix4k                 before               1000000         186         237         639      266.08        5708        5580
+posix4k                 abcmalloc            1000000         333         405         828      548.79        4944        4816
+posix4k                 gperftools           1000000         117         141         315      232.70        8492        8364
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+c-small                 fibmalloc               8192         519            0      537591          103
+c-small                 abcmalloc               8192          33            0      602328           22
+posix4k                 fibmalloc               8192         603            0      438595           12
+posix4k                 abcmalloc               8192          33            0      967821           15
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+c-small                 before                     7        0.98        0.98        0.78        0.99
+c-small                 abcmalloc                  7        0.66        0.87        0.73        1.23
+c-small                 gperftools                 7        1.46        1.24        1.25        0.70
+posix4k                 before                     7        0.79        0.75        0.92        1.00
+posix4k                 abcmalloc                  7        0.45        0.49        0.57        1.15
+posix4k                 gperftools                 7        1.28        1.19        1.18        0.67
+
+=== done ===

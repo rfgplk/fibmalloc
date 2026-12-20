@@ -1,0 +1,11 @@
+=== fibmalloc benchmark ===
+
+[cold growth, 32 KiB grants, latency in ticks]
+op                      impl                         N         p50       p99.9    switches  faults/run
+------------------------------------------------------------------------------------------------------
+first 8 MiB             fibmalloc                 8448    59269.50    34494930          96        3620
+next 24 MiB             fibmalloc                25344    59043.00    25649895         220        9086
+first 8 MiB             fibmalloc (16 MiB)        8448      885.00        5064           1           0
+next 24 MiB             fibmalloc (16 MiB)       25344    56130.00    25598436         195        7996
+
+=== done ===

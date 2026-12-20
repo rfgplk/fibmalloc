@@ -506,7 +506,17 @@ def chart_data(tables):
     }
 
 
-def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
+def provider_label(profile, metadata):
+    if profile == "tcmalloc":
+        library = Path(metadata["builds"][profile].get("library", "")).name
+        if library.startswith("libgoogle_tcmalloc"):
+            return "Google TCMalloc"
+        if library.startswith("libtcmalloc.so"):
+            return "gperftools"
+    return LABELS[profile]
+
+
+def render_comparison(rows, metadata, directory, theme, surface, ink, muted, metric):
     import matplotlib.pyplot as plt
     from matplotlib.colors import ListedColormap
     from matplotlib.patches import Patch
@@ -514,8 +524,18 @@ def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
     cells = {
         (row["profile"], row["reference"], row["case"]): row
         for row in rows
-        if row["metric"] == "elapsed_ns_per_roundtrip"
+        if row["metric"] == metric
     }
+    if not cells or any(row["pairs"] != metadata["blocks"] for row in cells.values()):
+        return
+    if metric == "core_cycles_per_roundtrip":
+        name = "allocation-cycle-ratios"
+        unit = "user core cycles"
+        labels = ("Fibmalloc used fewer cycles", "Reference used fewer cycles")
+    else:
+        name = "allocation-comparison"
+        unit = "elapsed time"
+        labels = ("Fibmalloc faster", "Reference faster")
     references = [
         profile for profile in ("abc", *PEERS) if profile in metadata["builds"]
     ]
@@ -528,7 +548,7 @@ def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
     height = 3.3 + len(references) * 0.53
     fig, axes = plt.subplots(2, 1, sharex=True, figsize=(14, height), facecolor=surface)
     fig.suptitle(
-        "Warm round-trip time relative to each allocator",
+        f"Warm round-trip {unit} relative to each allocator",
         color=ink,
         fontsize=17,
         y=1 - 0.13 / height,
@@ -538,7 +558,7 @@ def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
             Patch(color=c, label=label)
             for c, label in zip(
                 colors,
-                ("Fibmalloc faster", "Bounds include parity", "Reference faster"),
+                (labels[0], "Bounds include parity", labels[1]),
                 strict=True,
             )
         ],
@@ -580,7 +600,9 @@ def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
         ax.set_title(
             f"{LABELS[profile]} / reference", loc="left", color=ink, fontsize=11
         )
-        ax.set_yticks(range(len(references)), [LABELS[p] for p in references])
+        ax.set_yticks(
+            range(len(references)), [provider_label(p, metadata) for p in references]
+        )
         ax.set_xticks([i - 0.5 for i in range(len(cases) + 1)], minor=True)
         ax.set_yticks([i - 0.5 for i in range(len(references) + 1)], minor=True)
         ax.grid(which="minor", color=surface, linewidth=1.5)
@@ -600,9 +622,7 @@ def render_comparison(rows, metadata, directory, theme, surface, ink, muted):
         color=muted,
         fontsize=9,
     )
-    fig.savefig(
-        directory / f"allocation-comparison.{theme}.png", dpi=150, facecolor=surface
-    )
+    fig.savefig(directory / f"{name}.{theme}.png", dpi=150, facecolor=surface)
     plt.close(fig)
 
 
@@ -621,14 +641,21 @@ def render(tables, metadata, directory):
     profiles = metadata["builds"]
     markers = ("o", "s", "^", "D", "v", "P", "X", "h", "*", "<", ">", "p")
     for theme, (surface, ink, muted, grid, colors) in THEMES.items():
-        if tables["paired"]:
+        for metric in ("elapsed_ns_per_roundtrip", "core_cycles_per_roundtrip"):
             render_comparison(
-                tables["paired"], metadata, directory, theme, surface, ink, muted
+                tables["paired"],
+                metadata,
+                directory,
+                theme,
+                surface,
+                ink,
+                muted,
+                metric,
             )
         colors += (
-            ("#0c7785", "#684e33", "#872e71", "#607502")
+            ("#4e48ab", "#ac364d", "#684e33", "#607502")
             if theme == "light"
-            else ("#6ceaf0", "#dec497", "#f992d3", "#dcf574")
+            else ("#a2b1ff", "#ffac8c", "#dec497", "#dcf574")
         )
         styles = {
             p: (color, marker)
@@ -648,7 +675,13 @@ def render(tables, metadata, directory):
             )
             fig.suptitle(title, color=ink, fontsize=17, y=1 - 0.13 / height)
             handles = [
-                Line2D([0], [0], color=color, marker=marker, label=LABELS[profile])
+                Line2D(
+                    [0],
+                    [0],
+                    color=color,
+                    marker=marker,
+                    label=provider_label(profile, metadata),
+                )
                 for profile, (color, marker) in styles.items()
             ]
             fig.legend(

@@ -1,0 +1,10 @@
+=== fibmalloc benchmark ===
+
+[Fibonacci tree, per tree or take/release pair]
+op                      impl                       N       ns/op   cpu ns/op
+----------------------------------------------------------------------------
+init                    fibmalloc                256       16.68           -
+split                   fibmalloc             250000      247.09       53.23
+fill                    fibmalloc             249879       45.48       13.67
+
+=== done ===

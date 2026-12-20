@@ -1,0 +1,103 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          96         126         252      205.40        4716        4588
+tiny16                  jemalloc             1000000          81         102         345      191.23        5292        5160
+tiny32                  fibmalloc            1000000          96         123         291      172.09        4724        4596
+tiny32                  jemalloc             1000000          84         102         528      148.67        5292        5160
+tiny64                  fibmalloc            1000000          96         123         291      197.98        4716        4588
+tiny64                  jemalloc             1000000          84         105         552      143.87        5300        5168
+tiny128                 fibmalloc            1000000          96         126         249      217.56        4716        4588
+tiny128                 jemalloc             1000000          81         108         540      154.26        5288        5156
+tiny256                 fibmalloc            1000000          96         126         315      189.06        4720        4592
+tiny256                 jemalloc             1000000          84         132         426      187.23        5288        5156
+tiny512                 fibmalloc            1000000          96         126         402      247.16        4712        4584
+tiny512                 jemalloc             1000000          81         243         393      193.20        5284        5152
+small-churn             fibmalloc            1000000         135         204         630      250.41        5336        5208
+small-churn             jemalloc             1000000          84         255         993      173.12        5456        5328
+medium                  fibmalloc            1000000         138         243         636      302.08        7080        6952
+medium                  jemalloc             1000000          87         300        1353      233.50        5824        5696
+page4k                  fibmalloc            1000000         117         150         333      224.75        4680        4552
+page4k                  jemalloc             1000000          84         282         513      214.22        5304        5172
+page8k                  fibmalloc            1000000         114         153         327      259.37        4724        4596
+page8k                  jemalloc             1000000         117         288         507      276.07        5320        5188
+page16k                 fibmalloc            1000000         114         153         318      234.06        4996        4868
+page16k                 jemalloc             1000000         195         327         735      312.85        5312        5180
+page32k                 fibmalloc            1000000         114         156         381      203.83        5116        4988
+page32k                 jemalloc             1000000         276         342         786      348.91        5324        5192
+page64k                 fibmalloc            1000000         114         150         345      186.37        5544        5416
+page64k                 jemalloc             1000000        1923        2550       21594     1945.33        5412        5280
+aligned4k               fibmalloc            1000000         147         189         426      189.29        4972        4844
+aligned4k               jemalloc             1000000         117         366         519      242.12        5320        5188
+aligned64k              fibmalloc            1000000         150         192         387      245.45        5548        5420
+aligned64k              jemalloc             1000000        2139        2688       24063     2543.43        5420        5288
+frame                   fibmalloc            1000000          90         162         543      173.55        6488        6360
+frame                   jemalloc             1000000          69         126        1212      141.31        5644        5516
+server                  fibmalloc            1000000         141         288         777      216.33        6624        6496
+server                  jemalloc             1000000          87         294        4155      173.57        5700        5572
+compute                 fibmalloc            1000000         138         321         966      289.94       12140       12012
+compute                 jemalloc             1000000         279        2373       12198      789.40        8164        8036
+extension               fibmalloc            1000000         114         360         879      213.41       19220       19092
+extension               jemalloc             1000000         885        9315       12903     1502.36       10744       10556
+remote                  fibmalloc            1000000         234         396        1395     2892.24        5344        5280
+remote                  jemalloc             1000000         141        2472        5337     2907.36        6336        6272
+c-small                 fibmalloc            1000000         129         195         633      257.88        6140        6012
+c-small                 jemalloc             1000000          87         243         927      164.22        5468        5340
+posix4k                 fibmalloc            1000000         186         240         678      337.70        5704        5576
+posix4k                 jemalloc             1000000         117         366         498      262.73        5316        5184
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      613968           71      285404            2
+tiny32                  fibmalloc               8192      583881           71      277132            2
+tiny64                  fibmalloc               8192      564201           71      264974            2
+tiny128                 fibmalloc               8192      571356           71      278192            2
+tiny256                 fibmalloc               8192      560013           71      276865            2
+tiny512                 fibmalloc               8192      581154           71      273974            2
+small-churn             fibmalloc               8192      589599           71      580579          102
+medium                  fibmalloc               8192      569502           71     1228049          566
+page4k                  fibmalloc               8192      601875           71      329678            2
+page8k                  fibmalloc               8192      596010           71      334232            2
+page16k                 fibmalloc               8192      595332           71      463784           71
+page32k                 fibmalloc               8192      598656           71      518604          102
+page64k                 fibmalloc               8192      588639           71      664600          203
+aligned4k               fibmalloc               8192      582219           71      538196           60
+aligned64k              fibmalloc               8192      573918           71      775795          203
+frame                   fibmalloc               8192      583098           71      967221          394
+server                  fibmalloc               8192      577578           71     1139730          394
+compute                 fibmalloc               8192      578094           71     8627630         1587
+extension               fibmalloc               8192      586011           71    25902878         3622
+remote                  fibmalloc               8192      577140           71    56490548          119
+c-small                 fibmalloc               8192        1050            0      558895          103
+posix4k                 fibmalloc               8192        1140            0      554318           17
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  jemalloc                   7        1.19        0.88        1.06        0.89
+tiny32                  jemalloc                   7        1.14        0.56        1.21        0.89
+tiny64                  jemalloc                   7        1.15        0.61        1.02        0.89
+tiny128                 jemalloc                   7        1.19        0.48        1.08        0.89
+tiny256                 jemalloc                   7        1.19        0.74        1.00        0.89
+tiny512                 jemalloc                   7        1.19        0.69        1.08        0.89
+small-churn             jemalloc                   7        1.61        0.62        1.45        0.98
+medium                  jemalloc                   7        1.59        0.48        1.23        1.22
+page4k                  jemalloc                   7        1.39        0.64        1.04        0.88
+page8k                  jemalloc                   7        0.97        0.64        0.84        0.89
+page16k                 jemalloc                   7        0.58        0.47        0.68        0.94
+page32k                 jemalloc                   7        0.42        0.41        0.62        0.96
+page64k                 jemalloc                   7        0.06        0.03        0.11        1.03
+aligned4k               jemalloc                   7        1.26        0.87        0.87        0.93
+aligned64k              jemalloc                   7        0.07        0.02        0.09        1.02
+frame                   jemalloc                   7        1.35        0.43        1.11        1.15
+server                  jemalloc                   7        1.66        0.19        1.31        1.16
+compute                 jemalloc                   7        0.49        0.08        0.37        1.46
+extension               jemalloc                   7        0.13        0.07        0.15        1.79
+remote                  jemalloc                   7        1.67        0.26        1.21        0.84
+c-small                 jemalloc                   7        1.52        0.65        1.46        1.12
+posix4k                 jemalloc                   7        1.59        1.22        1.47        1.07
+
+=== done ===

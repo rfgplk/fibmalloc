@@ -199,7 +199,7 @@ The ordinary allocation limit depends on the target and configuration.
 
 ###### Allocation and lifetime
 
-Each of the 25 small-object classes can cache up to 48 released slots per worker by default. A worker can immediately regrant its last slot if it holds the requested class, or if its capacity is between the request and 1.5 times the request plus 31 bytes. Guards, liveness flags, mapping metadata and remote-free state live outside the returned grant.
+Each of the 25 small-object classes can cache up to 48 released slots per worker by default. A worker can immediately regrant its last small slot if it holds the requested class, or if its capacity is between the request and 1.5 times the request plus 31 bytes. The same cache can hold the last whole grant for another request of the same Fibonacci rank. A cached grant has a clear live byte until the worker reissues it. Guards, liveness flags, mapping metadata and remote-free state live outside the returned grant.
 
 The shard tracks free nodes at each rank. A compile-time table tells it how many more requests of the current rank those nodes can satisfy. As that count falls, it prefaults a share of the next window on each new run. It publishes the window once all usable pages have been write-prefaulted. On Linux, batches can use `MADV_POPULATE_WRITE`. Older kernels use explicit first writes. An unexpected request that exhausts its rank can still pay for synchronous growth. [Linux madvise(2)](https://man7.org/linux/man-pages/man2/madvise.2.html)
 
@@ -297,6 +297,15 @@ The weak C exports are `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `
 
 ##### Benchmarks
 
+On 20 December 2026, tuned fibmalloc had lower median latency than the previous build on **22 of 22 warm workloads**. It led abcmalloc, oneTBB and libumem on all 22, Google TCMalloc with per-CPU caching on 14, and gperftools TCMalloc on one. Snmalloc led on 21 and tied on one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/workloads.github.png">
+  <img alt="Number of warm traces where fibmalloc had lower median latency, p99.9 latency, elapsed time or peak RSS than each of ten allocators and the previous build" src="benches/charts/workloads.light.png">
+</picture>
+
+Each bar counts traces where the median of seven paired ratios was below 1. Each process took 1,000,000 samples. The comparisons ran in groups on a shared host, where scheduling affected elapsed time and high percentiles. The [interactive comparison](benches/results/comparison.html) opens locally and shows the individual rounds. See the [per-size graphs](#benchmark-results) and [full report](benches/results/README.md) for hardware counters, worker startup and cold growth.
+
 [Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
 
 ```sh
@@ -364,20 +373,33 @@ scripts/guarded.sh duck batch duckfiles/benches_vs.duck
 
 Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckfiles/test.duck](duckfiles/test.duck) and the tier manifests under `tests/` provide compile-only coverage. Use the Ninja targets below for execution and grading, including the intentional faults and leak observation.
 
-##### Archived measurements
+##### Benchmark results
 
-The hosted sweep compares **eight configurations at 18 request sizes and alignments**. It covers the pinned abcmalloc sweep and fibmalloc's fixed sizes from 16 B through 16 MiB, including 4 KiB and 64 KiB with matching alignment. The external allocators are glibc (system malloc), mimalloc, jemalloc, gperftools TCMalloc and oneTBB. Default fibmalloc, fibmalloc with a 16 MiB worker budget and 32 slots per supported small class, and abcmalloc `08b137fa36f7` use micron `e9d603dae6c2`. [Raw process results, build commands and library identities](research/benchmarks/allocation-profile/raw.json.gz)
+On 20 December 2026 we measured eight configurations at 18 request sizes and alignments, from 16 B through 16 MiB. The default worker starts with a 64 KiB window. The provisioned worker requests a 16 MiB budget and 32 slots per supported small class. All providers used `GLIBC_TUNABLES=glibc.pthread.rseq=0` so Google TCMalloc could activate its per-CPU caches. The system gperftools library runs separately.
 
 ###### Latency and cycles
 
+Each warm round trip allocates one object, writes its first byte and frees it. The cycle columns count user-mode core cycles per round trip without per-call timers. The p99.9 column times allocation alone, including the fenced timestamp overhead. The two memory columns cover a separate cold fill holding 32 MiB of ordinary 4 KiB requests.
+
+| Allocator | 32 B cycles | 4 KiB cycles | Aligned 4 KiB cycles | 64 KiB cycles | 4 KiB alloc p99.9 (ns) | Full RSS (MiB) | Payload / RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc | 56.3 | 56.9 | 59.6 | 55.5 | 46.5 | 42.5 | 75.4% |
+| fibmalloc, 16 MiB | 57.4 | 57.6 | 62.1 | 56.0 | 41.0 | 43.1 | 74.3% |
+| abcmalloc | 107.5 | 136.5 | 170.7 | 183.0 | 52.0 | 68.8 | 46.5% |
+| gperftools TCMalloc | 44.3 | 45.2 | 91.2 | 47.3 | 33.0 | 40.7 | 78.7% |
+| Google TCMalloc | 65.5 | 73.0 | 119.8 | 180.4 | 1393.1 | 40.0 | 80.0% |
+| snmalloc | 28.9 | 49.3 | 99.4 | 57.6 | 66.0 | 37.1 | 86.4% |
+| rpmalloc | 30.6 | 46.9 | 94.4 | 55.6 | 37.5 | 36.7 | 87.2% |
+| jemalloc | 44.1 | 67.1 | 112.0 | 2565.2 | 102.5 | 38.4 | 83.2% |
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-comparison.github.png">
-  <img alt="Paired warm elapsed time for each fibmalloc configuration divided by each of six reference allocators over all 18 cases" src="benches/charts/allocation-comparison.light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-cycle-ratios.github.png">
+  <img alt="User-mode core cycles per warm round trip for each fibmalloc configuration divided by each reference allocator at 18 sizes and alignments" src="benches/charts/allocation-cycle-ratios.light.png">
 </picture>
 
-Each cell is the median of eight ratios, one per block, dividing fibmalloc's elapsed time by the reference allocator's time. Values below 1 favor fibmalloc. Blue and amber mark comparisons whose one-sided 95% bootstrap bounds both fall on the same side of parity. The bounds use 5,000 resamples of the matched blocks. [Per-size paired comparisons](research/benchmarks/allocation-profile/paired.csv)
+Each cell shows the median of eight ratios, one per matched block. A value of 0.80 means fibmalloc used 20% fewer user-mode core cycles. Blue and amber mark cases where both one-sided 95% bootstrap bounds fell on the same side of 1 after 5,000 resamples. Gray means the bounds included 1. [Ratios and bounds for every request](benches/results/chart-sweep/paired.csv)
 
-Default fibmalloc's paired upper bound on elapsed time was below parity in **18 of 18** cases against both abcmalloc and oneTBB, **17** against jemalloc, **16** against mimalloc and **10** against glibc. TCMalloc led default fibmalloc in **13 cases**. Fibmalloc led TCMalloc for 64 KiB-aligned requests and ordinary 1, 4 and 16 MiB requests. The 32 B bounds included parity. [Elapsed-time ratios and bounds for every request](research/benchmarks/allocation-profile/paired.csv)
+Default fibmalloc used fewer cycles than abcmalloc and Google TCMalloc in **18 of 18 cases** and fewer than jemalloc in **11**. It led gperftools on the two aligned cases and ordinary 1, 4 and 16 MiB requests. Gperftools led on the other 13. This loop reuses a single object. With 128 live objects in the [mixed small trace](benches/results/README.md#paired-warm-workloads), median latency reached 123 ticks for fibmalloc, 102 for Google and 84 for gperftools.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-cycles.github.png">
@@ -389,20 +411,14 @@ Default fibmalloc's paired upper bound on elapsed time was below parity in **18 
   <img alt="Warm allocation, free and round-trip p50 and p99.9 latency for each allocator and request size" src="benches/charts/allocation-latency.light.png">
 </picture>
 
-Each warm round trip allocates one object, writes its first byte and frees it. The throughput loop records elapsed ns and hardware user-mode core cycles without per-call timers. Elapsed time includes kernel work and time spent descheduled. Separate fenced timestamp passes measure allocation, free and the complete round trip. Their tables report p1, p10, p50, p90, p95, p99, p99.5, p99.9, p99.99, and both median and observed maxima in reference ticks and calibrated ns. The empty timestamp bracket records the timer overhead. [Round-trip cycles and elapsed time](research/benchmarks/allocation-profile/roundtrip.csv) · [Per-call and cold percentiles](research/benchmarks/allocation-profile/latency.csv)
+The [round-trip table](benches/results/chart-sweep/roundtrip.csv) reports counter coverage, elapsed time and context switches. The [latency table](benches/results/chart-sweep/latency.csv) includes the empty timestamp bracket, warm allocation and free, and cold first writes.
 
-The 32 B and 4 KiB columns time one warm allocation/free pair. The p99.9 column times allocation alone. The memory columns show the cold process holding 32 MiB of ordinary 4 KiB requests.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-comparison.github.png">
+  <img alt="Paired warm elapsed time for each fibmalloc configuration divided by each of six reference allocators over all 18 cases" src="benches/charts/allocation-comparison.light.png">
+</picture>
 
-| Allocator | 32 B pair (ns) | 4 KiB pair (ns) | 4 KiB pair (core cycles) | 4 KiB alloc p99.9 (ns) | Full RSS (MiB) | Payload / RSS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc | 9.87 | 18.77 | 49.7 | 40.5 | 42.2 | 75.9% |
-| fibmalloc, 16 MiB budget | 12.34 | 13.54 | 50.2 | 32.5 | 42.7 | 74.9% |
-| abcmalloc | 22.10 | 21.78 | 72.0 | 33.0 | 68.5 | 46.7% |
-| glibc 2.43 | 9.43 | 26.66 | 79.4 | 40.5 | 36.3 | 88.2% |
-| mimalloc 2.2.3 | 18.04 | 28.97 | 87.2 | 65.5 | 38.3 | 83.5% |
-| jemalloc 5.3.0 | 21.56 | 22.62 | 64.2 | 94.7 | 38.0 | 84.3% |
-| gperftools TCMalloc 2.18.1 | 9.67 | 10.90 | 29.4 | 36.7 | 40.3 | 79.4% |
-| oneTBB 2022.3.0 | 24.66 | 26.12 | 72.8 | 47.3 | 47.4 | 67.5% |
+The elapsed-time ratios use the same matched blocks and bootstrap procedure. Elapsed time includes kernel work and time spent descheduled. Scheduling delays on this shared host affected the short loops in particular.
 
 ###### Memory use, occupation and fragmentation
 
@@ -411,16 +427,14 @@ The 32 B and 4 KiB columns time one warm allocation/free pair. The p99.9 column 
   <img alt="Full, peak and post-release RSS and requested bytes as a share of RSS for all eight configurations, plus published backing and occupation for the micron builds" src="benches/charts/allocation-memory.light.png">
 </picture>
 
+At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fibmalloc's published user backing and **19.1%** of abcmalloc's. Whole-process RSS also includes metadata, the runtime and measurement buffers. With 4 KiB alignment, peak RSS through refill and release reached **98.4 MiB** for fibmalloc, **108.8 MiB** for abcmalloc and **56.8 MiB** for gperftools. [Memory snapshots](benches/results/chart-sweep/memory.csv)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benches/charts/allocation-fragmentation.github.png">
   <img alt="Unused grant capacity and extra published backing and RSS growth after fragmented refill" src="benches/charts/allocation-fragmentation.light.png">
 </picture>
 
-**Resident occupation** is live requested bytes divided by whole-process RSS. It includes the cost of the allocator, runtime and measurement buffers in the denominator. The three micron builds also report requested and granted bytes as percentages of the user backing returned by `abc::musage()`. **Internal fragmentation** is the unused fraction of live grant bytes that the provider reports as usable by its caller. The harness reads usable sizes outside the timed phases. Peak observed RSS is the largest kernel high-water mark or sampled `smaps_rollup` RSS through release. The snapshot table includes anonymous RSS, private dirty memory and virtual size. [Memory snapshots and occupation](research/benchmarks/allocation-profile/memory.csv)
-
-The burst targets 32 MiB of requested payload, with a cap of 32,768 live allocations. The 16 MiB case uses four allocations for a 64 MiB burst. One run frees alternating blocks and refills with half as many requests of twice the size. A fresh process builds the same live size mix without the intervening frees. The table subtracts the fresh process's RSS growth from the refill process's RSS growth, using each process's own starting RSS. A negative delta means the fragmented history ended with less resident growth. [Fragmented and fresh-fill results](research/benchmarks/allocation-profile/fragmentation.csv)
-
-At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fibmalloc's published backing and **19.1%** of abcmalloc's. Alignment changed the resident cost. With 4 KiB-aligned requests, peak observed RSS reached **151.6 MiB** for default fibmalloc, **108.5 MiB** for abcmalloc and **54.3 MiB** for both mimalloc and jemalloc. At 32 KiB, default fibmalloc's RSS grew **23.9 MiB** more after fragmented refill than after fresh fill. The corresponding deltas were **18.0 MiB** for abcmalloc and **16.0 MiB** for glibc, mimalloc and TCMalloc. [Phase measurements](research/benchmarks/allocation-profile/memory.csv) · [Matched refill deltas](research/benchmarks/allocation-profile/fragmentation.csv)
+Internal fragmentation is the unused fraction of live grant bytes. To measure the effect of reuse, one process frees alternating objects and refills with half as many requests of twice the size. A fresh process builds the same live size mix. The graphs compare RSS growth relative to each process's starting RSS. With 32 KiB requests, fragmented refill grew RSS by **23.9 MiB** more than fresh fill for fibmalloc and **16.0 MiB** more for gperftools. [Matched refill measurements](benches/results/chart-sweep/fragmentation.csv)
 
 ###### Worker boot and first writes
 
@@ -429,18 +443,19 @@ At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fib
   <img alt="Explicit worker boot time, median cold allocation with page writes, and cold-fill minor faults by request size" src="benches/charts/allocation-cold.light.png">
 </picture>
 
-The cold fill writes one byte on every system page intersecting each request. At 4 KiB, default fibmalloc recorded **67** minor faults during explicit boot and **9,635** during fill. Provisioning moved those counts to **4,947** and **4,909**. The glibc fill recorded **8,224** faults and mimalloc recorded **17**. The explicit boot panel covers the three micron builds. Pinned abcmalloc initializes on its first allocation. Each peer starts its cold workload after the loader and benchmark harness have initialized. [Boot and first-write measurements](research/benchmarks/allocation-profile/memory.csv)
+The cold fill writes one byte on every system page that intersects a request. At 4 KiB, default fibmalloc recorded **66** minor faults during explicit boot and **9,635** during fill. Provisioning moved work to startup, with **4,946** faults at boot and **4,909** at fill. Pinned abcmalloc initializes on its first allocation. The other allocators start the cold workload after the loader and benchmark harness have initialized. [Boot and first-write measurements](benches/results/chart-sweep/memory.csv)
 
 ###### Reproduce the figures
 
-The figures show medians from **3,456 measured processes** across eight matched blocks on 10 December 2026. All ran on CPU 10 of a shared Core i7-5960X with Linux `7.3.6-200.fc44.x86_64` and GCC 16.2.1. Every provider ran once in each order position for each case. The host guard briefly suspended the 4 MiB group in block seven. All eight configurations and three modes were rerun for that group.
+The size sweep ran **3,456 processes** on CPU 2 of a shared Core i7-5960X. Each configuration ran in every order position once per case. Warm timing, fragmented refill and fresh fill each ran in a separate process. Each warm phase took 100,000 samples at every size. The cold burst targets 32 MiB with a cap of 32,768 live allocations and a minimum of four. The [22-workload comparison](#benchmarks) used a separate run with 1,000,000 samples per process.
 
-Warm timing, fragmented refill and fresh fill each start a new process. Each warm phase takes 1,000,000 samples through 64 KiB and 100,000 from 256 KiB through 16 MiB. The cold tables give the sample count and report tail percentiles when the burst contains observations beyond the requested rank.
-
-These archived measurements used native provider entry points and the installed libraries from the original capture. The label TCMalloc in these figures refers to **gperftools**. To regenerate the figures from those measurements, use the [analysis script](scripts/allocation_analysis.py) with the archived input. It also reads the [earlier seven-block micron-only capture](research/benchmarks/allocation-profile/micron-only-7-blocks.json.gz).
+Run these commands from the repository root with NumPy and Matplotlib installed. The [capture](benches/results/chart-sweep/raw.json.gz) includes process results, build commands and library identities. The [December 10 archive](research/benchmarks/allocation-profile/) retains the earlier measurements.
 
 ```sh
-python3 scripts/allocation_analysis.py research/benchmarks/allocation-profile/raw.json.gz
+python3 scripts/workload_chart.py benches/results/after-paired.json benches/results/after-paired-c.json \
+  benches/results/after-tcmalloc-percpu.json benches/results/after-peers.json
+python3 scripts/allocation_analysis.py benches/results/chart-sweep/raw.json.gz \
+  --results benches/results/chart-sweep
 ```
 
 ##### Testing & validation

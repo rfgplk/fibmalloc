@@ -1,0 +1,432 @@
+tiny32 before
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C .build/tune/base/fib_workloads-fib tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               302      page-faults:u                    #   5241.2 faults/sec  page_faults_per_second  ( +-  0.58% )
+             57.62 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  2.35% )
+             21246      L1-dcache-load-misses:u          #      0.0 %  l1d_miss_rate            ( +- 14.91% )  (9.15%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             58990      LLC-loads:u                      #     48.1 %  llc_miss_rate            ( +- 44.32% )  (20.43%)
+             46975      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +- 18.94% )  (16.64%)
+          41121681      branches:u                       #    713.7 M/sec  branch_frequency     ( +-  1.59% )  (18.54%)
+         207616215      cpu-cycles:u                     #      3.6 GHz  cycles_frequency       ( +-  1.95% )  (27.24%)
+         182342157      instructions:u                   #      0.9 instructions  insn_per_cycle  ( +-  1.13% )  (25.34%)
+          50630213      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.88% )  (21.86%)
+               121      iTLB-loads:u                     #    707.4 %  itlb_miss_rate           ( +-100.55% )  (9.09%)
+
+       0.193817215 +- 0.005254271 seconds time elapsed  ( +-  2.71% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+tiny32 after
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-fib tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               291      page-faults:u                    #   5364.1 faults/sec  page_faults_per_second  ( +-  0.20% )
+             54.25 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.38% )
+             37089      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 56.05% )  (10.22%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             61937      LLC-loads:u                      #     41.9 %  llc_miss_rate            ( +- 52.76% )  (19.93%)
+             70226      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +- 10.08% )  (21.68%)
+          37162258      branches:u                       #    685.0 M/sec  branch_frequency     ( +-  1.56% )  (22.64%)
+         201443185      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.66% )  (31.23%)
+         166415826      instructions:u                   #      0.8 instructions  insn_per_cycle  ( +-  0.59% )  (27.65%)
+          48422141      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.28% )  (21.16%)
+                43      iTLB-loads:u                     #   1641.9 %  itlb_miss_rate           ( +- 82.10% )  (6.11%)
+
+       0.169547848 +- 0.020190323 seconds time elapsed  ( +- 11.91% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+tiny32 abc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-abc tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               290      page-faults:u                    #   4110.0 faults/sec  page_faults_per_second  ( +-  1.02% )
+             70.56 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.41% )
+             26004      L1-dcache-load-misses:u          #      0.0 %  l1d_miss_rate            ( +-  8.08% )  (9.59%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             50328      LLC-loads:u                      #     38.4 %  llc_miss_rate            ( +- 19.70% )  (20.77%)
+             63756      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +- 18.96% )  (18.95%)
+          58639915      branches:u                       #    831.1 M/sec  branch_frequency     ( +-  4.68% )  (19.48%)
+         259016709      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  2.60% )  (29.51%)
+         299309945      instructions:u                   #      1.1 instructions  insn_per_cycle  ( +-  0.07% )  (28.96%)
+          67451356      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.60% )  (21.67%)
+               278      iTLB-loads:u                     #    468.3 %  itlb_miss_rate           ( +-100.00% )  (7.32%)
+
+       0.214882240 +- 0.022583998 seconds time elapsed  ( +- 10.51% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+tiny32 gperftools
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=libtcmalloc.so.4 bin/vs/fib_workloads-external tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+              1213      page-faults:u                    #  22513.9 faults/sec  page_faults_per_second  ( +-  0.21% )
+             53.88 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.31% )
+             27533      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 26.99% )  (10.42%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             91469      LLC-loads:u                      #     34.2 %  llc_miss_rate            ( +- 64.35% )  (17.88%)
+             82257      branch-misses:u                  #      0.3 %  branch_miss_rate         ( +-  7.84% )  (18.39%)
+          26316812      branches:u                       #    488.5 M/sec  branch_frequency     ( +-  2.93% )  (19.69%)
+         184075983      cpu-cycles:u                     #      3.4 GHz  cycles_frequency       ( +-  1.42% )  (29.29%)
+         137366177      instructions:u                   #      0.7 instructions  insn_per_cycle  ( +-  1.85% )  (27.24%)
+          46072107      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.64% )  (20.88%)
+                 8      iTLB-loads:u                     #   4000.0 %  itlb_miss_rate           ( +- 57.89% )  (10.02%)
+
+       0.163887777 +- 0.009668044 seconds time elapsed  ( +-  5.90% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+tiny32 tcmalloc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so bin/vs/fib_workloads-external tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               589      page-faults:u                    #   6769.4 faults/sec  page_faults_per_second  ( +-  0.30% )
+             87.01 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.42% )
+             53695      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 10.85% )  (8.51%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             44913      LLC-loads:u                      #     37.8 %  llc_miss_rate            ( +-  1.92% )  (22.35%)
+             67203      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +- 17.11% )  (21.44%)
+          55723775      branches:u                       #    640.4 M/sec  branch_frequency     ( +-  0.83% )  (18.14%)
+         318653636      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.17% )  (26.76%)
+         335203412      instructions:u                   #      1.0 instructions  insn_per_cycle  ( +-  0.35% )  (25.29%)
+         106573619      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.60% )  (24.07%)
+               338      iTLB-loads:u                     #    749.4 %  itlb_miss_rate           ( +- 34.02% )  (7.57%)
+
+       0.275824734 +- 0.030502900 seconds time elapsed  ( +- 11.06% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+tiny32 tcmalloc-percpu
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so GLIBC_TUNABLES=glibc.pthread.rseq=0 bin/vs/fib_workloads-external tiny32 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               641      page-faults:u                    #  10670.4 faults/sec  page_faults_per_second  ( +-  0.23% )
+             60.07 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.41% )
+             35011      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 11.13% )  (10.02%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             46283      LLC-loads:u                      #     42.0 %  llc_miss_rate            ( +- 20.90% )  (20.79%)
+             72709      branch-misses:u                  #      0.3 %  branch_miss_rate         ( +- 16.93% )  (18.88%)
+          30055538      branches:u                       #    500.3 M/sec  branch_frequency     ( +-  0.57% )  (19.56%)
+         214620667      cpu-cycles:u                     #      3.6 GHz  cycles_frequency       ( +-  0.37% )  (29.17%)
+         167702580      instructions:u                   #      0.8 instructions  insn_per_cycle  ( +-  0.85% )  (27.78%)
+          46976509      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.22% )  (21.03%)
+               130      iTLB-loads:u                     #   1989.2 %  itlb_miss_rate           ( +- 45.70% )  (7.67%)
+
+       0.204660185 +- 0.011501541 seconds time elapsed  ( +-  5.62% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k before
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C .build/tune/base/fib_workloads-fib page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               300      page-faults:u                    #   4742.1 faults/sec  page_faults_per_second  ( +-  0.84% )
+             63.26 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.55% )
+             23683      L1-dcache-load-misses:u          #      0.0 %  l1d_miss_rate            ( +-  5.32% )  (8.87%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             39392      LLC-loads:u                      #     41.6 %  llc_miss_rate            ( +- 22.00% )  (16.74%)
+             75077      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +- 15.78% )  (18.32%)
+          45186831      branches:u                       #    714.3 M/sec  branch_frequency     ( +-  1.45% )  (17.97%)
+         233616065      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.54% )  (29.18%)
+         207226729      instructions:u                   #      0.9 instructions  insn_per_cycle  ( +-  0.46% )  (26.66%)
+          57306937      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.49% )  (25.34%)
+               110      iTLB-loads:u                     #    587.3 %  itlb_miss_rate           ( +- 78.65% )  (7.76%)
+
+       0.252271917 +- 0.016930914 seconds time elapsed  ( +-  6.71% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k after
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-fib page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               292      page-faults:u                    #   5281.8 faults/sec  page_faults_per_second  ( +-  0.41% )
+             55.28 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.24% )
+             13684      L1-dcache-load-misses:u          #      0.0 %  l1d_miss_rate            ( +-  5.09% )  (10.37%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             49147      LLC-loads:u                      #     44.7 %  llc_miss_rate            ( +- 23.42% )  (19.38%)
+             68952      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +- 16.70% )  (16.91%)
+          38146561      branches:u                       #    690.0 M/sec  branch_frequency     ( +-  1.09% )  (18.54%)
+         204476327      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.56% )  (27.50%)
+         164723074      instructions:u                   #      0.8 instructions  insn_per_cycle  ( +-  0.54% )  (28.16%)
+          48441752      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.52% )  (22.00%)
+                69      iTLB-loads:u                     #    837.7 %  itlb_miss_rate           ( +- 27.07% )  (8.99%)
+
+       0.150669783 +- 0.002665951 seconds time elapsed  ( +-  1.77% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k abc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-abc page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               304      page-faults:u                    #   3713.2 faults/sec  page_faults_per_second  ( +-  0.29% )
+             81.87 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  1.03% )
+             70398      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 14.01% )  (8.77%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             54176      LLC-loads:u                      #     44.8 %  llc_miss_rate            ( +- 26.77% )  (17.70%)
+             82720      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +-  6.07% )  (18.35%)
+          74958766      branches:u                       #    915.6 M/sec  branch_frequency     ( +-  1.49% )  (17.18%)
+         307107586      cpu-cycles:u                     #      3.8 GHz  cycles_frequency       ( +-  1.56% )  (25.34%)
+         338535024      instructions:u                   #      1.1 instructions  insn_per_cycle  ( +-  0.45% )  (24.63%)
+          74864524      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.23% )  (29.54%)
+               175      iTLB-loads:u                     #    738.9 %  itlb_miss_rate           ( +- 74.03% )  (8.46%)
+
+       0.373154497 +- 0.021673338 seconds time elapsed  ( +-  5.81% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k gperftools
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=libtcmalloc.so.4 bin/vs/fib_workloads-external page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+              1207      page-faults:u                    #  21640.4 faults/sec  page_faults_per_second  ( +-  0.19% )
+             55.78 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  1.00% )
+             55111      L1-dcache-load-misses:u          #      0.1 %  l1d_miss_rate            ( +- 47.16% )  (10.85%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             81266      LLC-loads:u                      #     44.1 %  llc_miss_rate            ( +- 39.56% )  (17.74%)
+             83825      branch-misses:u                  #      0.3 %  branch_miss_rate         ( +- 13.55% )  (17.26%)
+          28493842      branches:u                       #    510.9 M/sec  branch_frequency     ( +-  3.29% )  (19.07%)
+         190808612      cpu-cycles:u                     #      3.4 GHz  cycles_frequency       ( +-  1.21% )  (26.08%)
+         136871516      instructions:u                   #      0.7 instructions  insn_per_cycle  ( +-  1.84% )  (26.16%)
+          46672526      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.53% )  (23.13%)
+                14      iTLB-loads:u                     #   4807.1 %  itlb_miss_rate           ( +- 50.17% )  (9.15%)
+
+       0.170219097 +- 0.016748994 seconds time elapsed  ( +-  9.84% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k tcmalloc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so bin/vs/fib_workloads-external page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               599      page-faults:u                    #   6365.8 faults/sec  page_faults_per_second  ( +-  0.20% )
+             94.10 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.61% )
+            450752      L1-dcache-load-misses:u          #      0.5 %  l1d_miss_rate            ( +-  7.78% )  (6.43%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            173639      LLC-loads:u                      #     13.7 %  llc_miss_rate            ( +-  5.53% )  (19.09%)
+            122848      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +-  3.68% )  (16.76%)
+          59924700      branches:u                       #    636.8 M/sec  branch_frequency     ( +-  0.53% )  (18.11%)
+         340979743      cpu-cycles:u                     #      3.6 GHz  cycles_frequency       ( +-  1.19% )  (28.40%)
+         344152103      instructions:u                   #      1.0 instructions  insn_per_cycle  ( +-  0.42% )  (28.04%)
+         108118253      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.16% )  (26.73%)
+             18286      iTLB-loads:u                     #    101.3 %  itlb_miss_rate           ( +- 20.40% )  (8.85%)
+
+       0.235175272 +- 0.014377423 seconds time elapsed  ( +-  6.11% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+page4k tcmalloc-percpu
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so GLIBC_TUNABLES=glibc.pthread.rseq=0 bin/vs/fib_workloads-external page4k 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               654      page-faults:u                    #   9777.8 faults/sec  page_faults_per_second  ( +-  0.28% )
+             66.89 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.76% )
+            324477      L1-dcache-load-misses:u          #      0.8 %  l1d_miss_rate            ( +-  8.25% )  (11.08%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            206801      LLC-loads:u                      #     37.4 %  llc_miss_rate            ( +- 29.97% )  (14.64%)
+            117316      branch-misses:u                  #      0.4 %  branch_miss_rate         ( +-  3.26% )  (18.01%)
+          33683848      branches:u                       #    503.6 M/sec  branch_frequency     ( +-  1.63% )  (19.61%)
+         236763407      cpu-cycles:u                     #      3.5 GHz  cycles_frequency       ( +-  0.25% )  (29.81%)
+         181851608      instructions:u                   #      0.8 instructions  insn_per_cycle  ( +-  0.21% )  (29.99%)
+          48310142      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  1.14% )  (22.02%)
+             12457      iTLB-loads:u                     #    102.7 %  itlb_miss_rate           ( +-  6.87% )  (9.14%)
+
+       0.169906161 +- 0.006932721 seconds time elapsed  ( +-  4.08% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn before
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C .build/tune/base/fib_workloads-fib small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               375      page-faults:u                    #   5286.4 faults/sec  page_faults_per_second  ( +-  0.32% )
+             70.94 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.61% )
+           1852753      L1-dcache-load-misses:u          #      3.5 %  l1d_miss_rate            ( +-  7.20% )  (9.47%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            155332      LLC-loads:u                      #     27.5 %  llc_miss_rate            ( +- 20.54% )  (19.83%)
+            101886      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +-  2.89% )  (18.36%)
+          45521559      branches:u                       #    641.7 M/sec  branch_frequency     ( +-  0.82% )  (17.71%)
+         261483661      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.37% )  (27.07%)
+         238050310      instructions:u                   #      0.9 instructions  insn_per_cycle  ( +-  1.19% )  (24.57%)
+          56970289      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.40% )  (21.96%)
+                42      iTLB-loads:u                     #   1021.4 %  itlb_miss_rate           ( +-101.59% )  (10.90%)
+
+       0.233270062 +- 0.005520632 seconds time elapsed  ( +-  2.37% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn after
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-fib small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               374      page-faults:u                    #   5482.8 faults/sec  page_faults_per_second  ( +-  0.09% )
+             68.21 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.54% )
+           1529149      L1-dcache-load-misses:u          #      3.0 %  l1d_miss_rate            ( +-  4.95% )  (9.23%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            114461      LLC-loads:u                      #     20.8 %  llc_miss_rate            ( +-  5.22% )  (17.75%)
+             95324      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +- 13.68% )  (19.06%)
+          39614072      branches:u                       #    580.7 M/sec  branch_frequency     ( +-  1.00% )  (18.49%)
+         249889624      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  0.82% )  (27.36%)
+         217164681      instructions:u                   #      0.9 instructions  insn_per_cycle  ( +-  0.55% )  (26.43%)
+          54800440      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.41% )  (25.21%)
+                81      iTLB-loads:u                     #    830.9 %  itlb_miss_rate           ( +- 78.27% )  (10.53%)
+
+       0.211043127 +- 0.014893052 seconds time elapsed  ( +-  7.06% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn abc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C bin/vs/fib_workloads-abc small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               319      page-faults:u                    #   3737.6 faults/sec  page_faults_per_second  ( +-  0.69% )
+             85.35 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.72% )
+            841773      L1-dcache-load-misses:u          #      1.1 %  l1d_miss_rate            ( +-  2.23% )  (9.46%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            137690      LLC-loads:u                      #     26.9 %  llc_miss_rate            ( +- 31.00% )  (19.11%)
+             65371      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +- 18.75% )  (18.48%)
+          84853727      branches:u                       #    994.2 M/sec  branch_frequency     ( +-  2.32% )  (17.75%)
+         322603361      cpu-cycles:u                     #      3.8 GHz  cycles_frequency       ( +-  0.81% )  (26.80%)
+         371169754      instructions:u                   #      1.1 instructions  insn_per_cycle  ( +-  1.58% )  (26.99%)
+          78260038      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.88% )  (25.11%)
+                24      iTLB-loads:u                     #   2658.3 %  itlb_miss_rate           ( +- 47.22% )  (7.50%)
+
+       0.344167520 +- 0.080533382 seconds time elapsed  ( +- 23.40% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn gperftools
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=libtcmalloc.so.4 bin/vs/fib_workloads-external small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+              1269      page-faults:u                    #  22151.4 faults/sec  page_faults_per_second  ( +-  0.08% )
+             57.29 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.65% )
+           1042521      L1-dcache-load-misses:u          #      2.4 %  l1d_miss_rate            ( +-  1.40% )  (10.14%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+             88573      LLC-loads:u                      #     23.2 %  llc_miss_rate            ( +-  2.10% )  (19.86%)
+             66750      branch-misses:u                  #      0.2 %  branch_miss_rate         ( +- 25.30% )  (19.57%)
+          27233295      branches:u                       #    475.4 M/sec  branch_frequency     ( +-  2.70% )  (19.95%)
+         199655414      cpu-cycles:u                     #      3.5 GHz  cycles_frequency       ( +-  2.37% )  (29.40%)
+         135124441      instructions:u                   #      0.7 instructions  insn_per_cycle  ( +-  2.74% )  (26.44%)
+          45302837      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.66% )  (21.51%)
+               349      iTLB-loads:u                     #    519.5 %  itlb_miss_rate           ( +- 90.80% )  (7.46%)
+
+       0.190630121 +- 0.010404274 seconds time elapsed  ( +-  5.46% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn tcmalloc
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so bin/vs/fib_workloads-external small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               649      page-faults:u                    #   7103.1 faults/sec  page_faults_per_second  ( +-  0.24% )
+             91.37 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.66% )
+           1437798      L1-dcache-load-misses:u          #      1.4 %  l1d_miss_rate            ( +-  4.49% )  (10.74%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            180075      LLC-loads:u                      #     19.1 %  llc_miss_rate            ( +-  2.83% )  (21.22%)
+             76520      branch-misses:u                  #      0.1 %  branch_miss_rate         ( +- 16.29% )  (21.65%)
+          55571283      branches:u                       #    608.2 M/sec  branch_frequency     ( +-  0.78% )  (18.37%)
+         333543050      cpu-cycles:u                     #      3.7 GHz  cycles_frequency       ( +-  1.59% )  (25.97%)
+         341549526      instructions:u                   #      1.0 instructions  insn_per_cycle  ( +-  0.71% )  (24.68%)
+         105494113      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.87% )  (23.41%)
+              1703      iTLB-loads:u                     #    603.2 %  itlb_miss_rate           ( +- 15.58% )  (7.58%)
+
+       0.307246083 +- 0.006124444 seconds time elapsed  ( +-  1.99% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog
+small-churn tcmalloc-percpu
+
+ Performance counter stats for 'env LD_BIND_NOW=1 LC_ALL=C LD_PRELOAD=bin/external/tcmalloc/ce325e7d168611262e38b499c3a4c4f6e1a83635-a9de1815aaf3/build/libgoogle_tcmalloc.so GLIBC_TUNABLES=glibc.pthread.rseq=0 bin/vs/fib_workloads-external small-churn 1000000 902314 1 4' (3 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               695      page-faults:u                    #  10404.3 faults/sec  page_faults_per_second  ( +-  0.10% )
+             66.80 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +-  0.49% )
+           1138979      L1-dcache-load-misses:u          #      2.6 %  l1d_miss_rate            ( +-  4.71% )  (9.97%)
+     <not counted>      L1-icache-load-misses:u          #      nan %  l1i_miss_rate
+            125335      LLC-loads:u                      #     26.7 %  llc_miss_rate            ( +-  6.47% )  (18.93%)
+            137878      branch-misses:u                  #      0.5 %  branch_miss_rate         ( +-  3.04% )  (20.61%)
+          30483548      branches:u                       #    456.3 M/sec  branch_frequency     ( +-  0.22% )  (20.62%)
+         238713100      cpu-cycles:u                     #      3.6 GHz  cycles_frequency       ( +-  0.84% )  (29.07%)
+         174112832      instructions:u                   #      0.7 instructions  insn_per_cycle  ( +-  1.20% )  (27.44%)
+          47538288      dTLB-loads:u                     #      0.0 %  dtlb_miss_rate           ( +-  0.66% )  (21.88%)
+              1036      iTLB-loads:u                     #    823.1 %  itlb_miss_rate           ( +- 28.81% )  (8.71%)
+
+       0.198834938 +- 0.018093720 seconds time elapsed  ( +-  9.10% )
+
+Some events weren't counted. Try disabling the NMI watchdog:
+	echo 0 > /proc/sys/kernel/nmi_watchdog
+	perf stat ...
+	echo 1 > /proc/sys/kernel/nmi_watchdog

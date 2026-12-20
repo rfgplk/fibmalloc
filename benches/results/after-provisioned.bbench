@@ -1,0 +1,69 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                         N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+------------------------------------------------------------------------------------------------------------------------------
+tiny32                  fibmalloc (16 MiB)     1000000          93         123         228      174.82       24208       24080
+tiny32                  before                 1000000          96         123         294      138.85       24236       24108
+tiny32                  abcmalloc              1000000         138         174         348      212.87        4636        4508
+tiny32                  gperftools             1000000          81          99         144      144.74        8532        8404
+small-churn             fibmalloc (16 MiB)     1000000         126         198         612      233.33       24228       24100
+small-churn             before                 1000000         135         210         621      236.14       24244       24116
+small-churn             abcmalloc              1000000         177         264         672      266.57        4744        4616
+small-churn             gperftools             1000000          84         132         441      178.23        8748        8620
+page4k                  fibmalloc (16 MiB)     1000000          90         117         162      156.28       24204       24076
+page4k                  before                 1000000         114         150         306      186.66       24192       24064
+page4k                  abcmalloc              1000000         168         204         435      238.30        4708        4580
+page4k                  gperftools             1000000          84         102         252      154.39        8536        8408
+page64k                 fibmalloc (16 MiB)     1000000          90         117         264      161.59       24220       24092
+page64k                 before                 1000000         114         147         291      166.14       24244       24116
+page64k                 abcmalloc              1000000         186         219         648      260.80        4708        4580
+page64k                 gperftools             1000000          84         108         288      187.87        8492        8364
+aligned4k               fibmalloc (16 MiB)     1000000         129         168         306      201.97       24236       24108
+aligned4k               before                 1000000         147         195         375      209.46       24248       24120
+aligned4k               abcmalloc              1000000         195         237         543      308.85        4712        4584
+aligned4k               gperftools             1000000         117         141         282      198.42        8536        8408
+compute                 fibmalloc (16 MiB)     1000000         126         297         915      230.40       24228       24100
+compute                 before                 1000000         138         321         978      238.40       24244       24116
+compute                 abcmalloc              1000000         279       10926       36510      790.94        9832        8680
+compute                 gperftools             1000000          93         171         567      199.81        9248        9120
+
+[worker startup and warmup]
+op                      impl                         N  boot ticks  boot faults     warm ns  warm faults
+--------------------------------------------------------------------------------------------------------
+tiny32                  fibmalloc (16 MiB)        8192    62153442         4949      273944            2
+tiny32                  abcmalloc                 8192          33            0      553873           45
+small-churn             fibmalloc (16 MiB)        8192    79331784         4949      374552            2
+small-churn             abcmalloc                 8192          33            0      773225           65
+page4k                  fibmalloc (16 MiB)        8192    60034095         4949      257273            2
+page4k                  abcmalloc                 8192          33            0      639169           58
+page64k                 fibmalloc (16 MiB)        8192    71273739         4949      256603            2
+page64k                 abcmalloc                 8192          33            0      717408           55
+aligned4k               fibmalloc (16 MiB)        8192    89158581         4949      365484            2
+aligned4k               abcmalloc                 8192          33            0      751176           58
+compute                 fibmalloc (16 MiB)        8192    64415979         4949      445982            2
+compute                 abcmalloc                 8192          30            0    12958996          852
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny32                  before                     7        0.94        1.04        1.11        1.00
+tiny32                  abcmalloc                  7        0.67        0.78        0.85        5.21
+tiny32                  gperftools                 7        1.11        1.24        1.20        2.84
+small-churn             before                     7        0.93        0.97        0.96        1.00
+small-churn             abcmalloc                  7        0.71        0.91        0.91        5.10
+small-churn             gperftools                 7        1.50        1.39        1.19        2.77
+page4k                  before                     7        0.79        0.73        0.94        1.00
+page4k                  abcmalloc                  7        0.55        0.42        0.69        5.14
+page4k                  gperftools                 7        1.07        0.82        1.03        2.84
+page64k                 before                     7        0.79        0.80        0.92        1.00
+page64k                 abcmalloc                  7        0.48        0.41        0.64        5.15
+page64k                 gperftools                 7        1.07        0.64        1.05        2.85
+aligned4k               before                     7        0.88        0.98        0.95        1.00
+aligned4k               abcmalloc                  7        0.66        0.74        0.79        5.14
+aligned4k               gperftools                 7        1.10        1.02        1.11        2.84
+compute                 before                     7        0.91        0.93        0.91        1.00
+compute                 abcmalloc                  7        0.46        0.03        0.32        2.47
+compute                 gperftools                 7        1.35        1.61        1.29        2.62
+
+=== done ===
