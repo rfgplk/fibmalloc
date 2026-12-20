@@ -91,13 +91,17 @@ realloc(void *ptr, usize size) noexcept
     return nullptr;
   }
 
-  // query_size includes the padding before an aligned pointer
-  // only the bytes starting at ptr can be copied
+  // only the bytes after an alignment prefix are available to the caller
   byte *const old = reinterpret_cast<byte *>(ptr);
-  byte *const base = abc::__aligned_base_of(old);
+  auto *region = abc::__fib_lookup(old);
+  byte *const base = abc::__aligned_from_block(old, abc::__arena::__containing_block(region, old));
   const usize block = abc::query_size(base ? base : old);
   const usize displacement = base != nullptr ? static_cast<usize>(old - base) : 0u;
   const usize old_size = block > displacement ? block - displacement : 0u;
+
+  // diagnostic builds need a fresh allocation record and redzone
+  if constexpr ( !abc::__default_redzone && !abc::__fib_doctor )
+    if ( size <= old_size && region && !region->frozen ) return ptr;
 
   byte *new_block = abc::alloc(size);
   if ( !new_block ) [[unlikely]]

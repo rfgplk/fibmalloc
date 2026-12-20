@@ -12,6 +12,9 @@ main()
   byte *p = abc::alloc(543);
   if ( !p ) return 1;
   p[542] = 73;
+  void *aligned = nullptr;
+  if ( ::posix_memalign(&aligned, 256, 400) || !aligned ) return 12;
+  static_cast<byte *>(aligned)[399] = 91;
   rlimit old{};
   if ( getrlimit(RLIMIT_AS, &old) ) return 2;
   rlimit low = old;
@@ -29,6 +32,9 @@ main()
   void *out = p;
   errno = EDOM;
   if ( ::posix_memalign(&out, 4096, 512u << 20) != ENOMEM || out != p || errno != EDOM ) return 11;
+  errno = 0;
+  if ( ::realloc(aligned, 512u << 20) || errno != ENOMEM || static_cast<byte *>(aligned)[399] != 91 ) return 13;
+  ::free(aligned);
   if ( setrlimit(RLIMIT_AS, &old) ) return 6;
   auto *again = abc::alloc(4u << 20);
   if ( !again ) return 7;
