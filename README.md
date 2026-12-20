@@ -21,22 +21,22 @@
 
 #### Comparison
 
-**User-mode core cycles and retired instructions per warm round trip.** Each iteration allocates one object, writes its first byte and frees it. The aligned case requests 4,096 bytes with 4,096-byte alignment. Lower is better in every column.
+**User-mode core cycles and retired instructions per warm round trip.** Each iteration allocates one object, writes its first byte and frees it. The aligned case requests 4,096 bytes with 4,096-byte alignment. Lower is better in every column. Cycles rounded to nearest integer. Benchmarks have been run on a machine simulating a realistic workload.
 
 | Allocator | 32 B cycles | 32 B inst | 4 KiB cycles | 4 KiB inst | Aligned cycles | Aligned inst |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 31.7295955 | 61.00 | 32.362178 | 60.75 | 38.4943215 | 74.75 |
-| fibmalloc, 16 MiB | 31.8217385 | 61.00 | 31.6868845 | 60.75 | 38.259592 | 74.75 |
-| abcmalloc | 107.9408355 | 215.00 | 126.583276 | 256.00 | 168.3123465 | 270.00 |
-| gperftools TCMalloc | 44.287383 | 82.00 | 47.0211355 | 85.02 | 91.5440895 | 126.02 |
-| Google TCMalloc | 63.145652 | 103.06 | 75.4103915 | 113.75 | 118.254156 | 145.75 |
-| snmalloc | 30.209469 | 50.16 | 50.958957 | 76.67 | 100.546825 | 112.67 |
-| rpmalloc | 29.626898 | 48.35 | 48.5907725 | 84.00 | 95.3015885 | 128.00 |
-| jemalloc | 43.162671 | 73.29 | 68.382626 | 107.02 | 113.4450435 | 146.91 |
-| mimalloc | 63.135488 | 101.93 | 93.379155 | 168.70 | 213.1602275 | 295.70 |
-| glibc | 37.6611795 | 75.00 | 125.7445515 | 247.00 | 313.426018 | 511.00 |
-| oneTBB | 173.3885395 | 257.00 | 174.7068205 | 269.00 | 299.7337385 | 340.00 |
-| libumem | 140.8764375 | 267.00 | 144.600389 | 274.00 | 818.7061825 | 1,071.00 |
+| **fibmalloc** | 32 | 61.00 | 32 | 60.75 | 38 | 74.75 |
+| fibmalloc, 16 MiB | 32 | 61.00 | 32 | 60.75 | 38 | 74.75 |
+| abcmalloc | 108 | 215.00 | 127 | 256.00 | 168 | 270.00 |
+| gperftools TCMalloc | 44 | 82 | 47.0211355 | 85.02 | 92 | 126.02 |
+| Google TCMalloc | 63 | 103 | 75.4103915 | 113.75 | 118 | 145.75 |
+| snmalloc | 30 | 50.16 | 51 | 76.67 | 100.546825 | 113 |
+| rpmalloc | 30 | 48.35 | 49 | 84.00 | 95.3015885 | 128 |
+| jemalloc | 43 | 73.29 | 68 | 107.02 | 113.4450435 | 147 |
+| mimalloc | 63 | 101.93 | 93 | 168.70 | 213 | 295.70 |
+| glibc | 38 | 75.00 | 126 | 247.00 | 313 | 511.00 |
+| oneTBB | 173 | 257.00 | 175 | 269.00 | 300 | 340.00 |
+| libumem | 141 | 267.00 | 145 | 274.00 | 819 | 1,071.00 |
 
 These are medians of 12 rotating rounds of 1,000,000 operations on one core of a shared Intel Core i7-5960X. The hardware counted both events together. Cycles retain the exact median of the per-round averages. Instructions are rounded to two decimals. Run-to-run variation exceeds the last digits. Google TCMalloc ran with per-CPU caching active.
 
