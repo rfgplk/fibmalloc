@@ -145,18 +145,19 @@ latency(const char *phase, std::span<counter> samples)
   std::printf(",\"max\":%llu}\n", samples.back());
 }
 
-struct cycles {
-  counter value{}, enabled_ns{}, running_ns{};
+struct counters {
+  counter cycles{}, enabled_ns{}, running_ns{}, instructions{};
 };
 
-class core_cycles
+class hardware_counters
 {
   int fd = -1;
+  int instructions = -1;
 
 public:
   int error{};
 
-  core_cycles()
+  hardware_counters()
   {
     perf_event_attr attr{};
     attr.type = PERF_TYPE_HARDWARE;
@@ -165,29 +166,42 @@ public:
     attr.disabled = attr.exclude_kernel = attr.exclude_hv = 1;
     attr.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
     fd = static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
-    if ( fd < 0 ) error = errno;
+    if ( fd < 0 ) {
+      error = errno;
+      return;
+    }
+
+    // count both events over the same loop and keep cycles if instructions are unavailable
+    attr.config = PERF_COUNT_HW_INSTRUCTIONS;
+    attr.disabled = 0;
+    attr.read_format = 0;
+    instructions = static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, fd, PERF_FLAG_FD_CLOEXEC));
   }
 
-  ~core_cycles()
+  ~hardware_counters()
   {
+    if ( instructions >= 0 ) close(instructions);
     if ( fd >= 0 ) close(fd);
   }
 
   void
   start()
   {
-    if ( fd >= 0 && ioctl(fd, PERF_EVENT_IOC_ENABLE, 0) ) error = errno;
+    if ( fd >= 0 && ioctl(fd, PERF_EVENT_IOC_ENABLE, PERF_IOC_FLAG_GROUP) ) error = errno;
   }
 
-  cycles
+  counters
   stop()
   {
-    cycles counts{};
+    counters counts{};
     if ( fd >= 0 && !error ) {
-      if ( ioctl(fd, PERF_EVENT_IOC_DISABLE, 0) || read(fd, &counts, sizeof(counts)) != sizeof(counts) ) {
+      counter leader[3]{};
+      if ( ioctl(fd, PERF_EVENT_IOC_DISABLE, PERF_IOC_FLAG_GROUP) || read(fd, leader, sizeof(leader)) != sizeof(leader) ) {
         error = errno ? errno : EIO;
         return {};
       }
+      counts = { leader[0], leader[1], leader[2] };
+      if ( instructions >= 0 && read(instructions, &counts.instructions, sizeof(counter)) != sizeof(counter) ) counts.instructions = 0;
     }
     return counts;
   }
@@ -233,7 +247,7 @@ hot(usize size, usize align, usize n)
 #endif
   for ( usize i = 0; i < std::min(n, usize{ 8192 }); ++i ) roundtrip<Aligned>(size, align);
 
-  core_cycles pmu;
+  hardware_counters pmu;
   const auto before = usage();
   pmu.start();
   const auto wall = monotonic_ns();
@@ -243,10 +257,11 @@ hot(usize size, usize align, usize n)
   const counter elapsed = monotonic_ns() - wall;
   const auto measured = pmu.stop();
   const auto after = usage();
-  std::printf("{\"type\":\"roundtrip\",\"samples\":%zu,\"elapsed_ns\":%llu,\"ticks\":%llu,\"core_cycles\":%llu,"
-              "\"enabled_ns\":%llu,\"running_ns\":%llu,\"perf_errno\":%d,\"minor_faults\":%ld,\"context_switches\":%ld}\n",
-              n, elapsed, counts, measured.value, measured.enabled_ns, measured.running_ns, pmu.error, after.ru_minflt - before.ru_minflt,
-              after.ru_nvcsw + after.ru_nivcsw - before.ru_nvcsw - before.ru_nivcsw);
+  std::printf(
+      "{\"type\":\"roundtrip\",\"samples\":%zu,\"elapsed_ns\":%llu,\"ticks\":%llu,\"core_cycles\":%llu,"
+      "\"instructions\":%llu,\"enabled_ns\":%llu,\"running_ns\":%llu,\"perf_errno\":%d,\"minor_faults\":%ld,\"context_switches\":%ld}\n",
+      n, elapsed, counts, measured.cycles, measured.instructions, measured.enabled_ns, measured.running_ns, pmu.error,
+      after.ru_minflt - before.ru_minflt, after.ru_nvcsw + after.ru_nivcsw - before.ru_nvcsw - before.ru_nivcsw);
 
   timed_calls<Aligned, phase::alloc>(size, align, samples);
   latency("alloc", samples);

@@ -17,8 +17,10 @@ METRICS = {
 NAMES = {
     **LABELS,
     "before": "Original fibmalloc",
+    "prior": "Previous fibmalloc",
     "gperftools": "gperftools TCMalloc",
     "tcmalloc": "Google TCMalloc",
+    "tcmalloc-default": "Google default",
 }
 
 
@@ -56,7 +58,9 @@ def render(wins, total, rounds, directory):
     import matplotlib.pyplot as plt
 
     directory.mkdir(parents=True, exist_ok=True)
-    order = sorted(wins, key=lambda p: (p != "before", -wins[p][0], p))
+    order = sorted(
+        wins, key=lambda p: (p not in ("before", "prior"), -wins[p][0], p)
+    )
     names = [NAMES.get(name, name) for name in order]
     height = 1.95 + 0.39 * len(order)
     for theme, (surface, ink, muted, grid, colors) in THEMES.items():

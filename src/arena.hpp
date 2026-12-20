@@ -33,17 +33,33 @@ private:
   struct last_slot {
     byte *ptr{};
     __fib_run *run{};
-    unsigned slot{};
+    u8 *live{};
+    __fib_interval requests{};
+    u32 capacity{};
+    u8 slot{};
     bool available{};
+
+    void
+    bind(byte *p, __fib_run &r, unsigned i, __fib_interval sizes, bool released) noexcept
+    {
+      // a live byte alone cannot account for trimming or temporal reuse
+      if ( r.trim || r.temporal ) {
+        *this = {};
+        return;
+      }
+      *this = { p, &r, &r.live[i], sizes, r.capacity, u8(i), released };
+    }
   } hot{};
+
+  uintptr_t last_magazine_ptr{};
 
   __fib_window *windows{}, *standby{};
   __fib_window *ranks[__fib_rank_count]{};
   usize inventory[__fib_rank_count]{};
   unsigned rank_mask{};
   unsigned next_layout{ __fib_provisioned ? 3u : 0u };
-  static constexpr unsigned parked_limit = 256;
-  unsigned parked_count[__fib_rank_count]{};
+  static constexpr u16 parked_limit = 256;
+  u16 parked_count[__fib_rank_count]{};
   __fib_run *active[__fib_classes]{}, *vacant[__fib_classes]{}, *parked[__fib_rank_count]{}, *quarantined[__fib_rank_count]{};
   __fib_direct *large{}, *idle_direct{}, *retired_direct{}, *direct_cache[sizeof(usize) * 8]{};
   __fib_window *idle_window{};
@@ -71,7 +87,7 @@ private:
   {
     // mix in the window address since provisioned runs often start at the same offset
     const auto window = page / (__sheet_align / __fib_unit);
-    return (page ^ (window * 0x9e3779b9u)) & (hint_count - 1);
+    return (page ^ window) & (hint_count - 1);
   }
 
   void
@@ -448,7 +464,7 @@ private:
     r->cls = cls;
     r->magazine = __fib_classes_by_size.entries[cls - 1].magazine;
     r->stride = stride;
-    r->reciprocal = (65536u + u32(stride / 32) - 1) / u32(stride / 32);
+    r->multiplier = __fib_slot_multiplier(stride);
     r->slots = micron::min(usize(128), bytes / stride);
     r->vacant_bits[0] = r->allowed(0);
     r->vacant_bits[1] = r->allowed(1);
@@ -500,6 +516,8 @@ private:
   {
     if ( r.set(slot, false) )
       purge(*r.window);
+    else if ( reinterpret_cast<uintptr_t>(p) == last_magazine_ptr && !hot.available && !r.trim ) [[unlikely]]
+      hot.bind(p, r, slot, __fib_classes_by_size.requests[r.cls - 1], true);
     else
       store_slot(p, r, slot);
     return true;
@@ -534,7 +552,7 @@ private:
     auto *p = r->address + usize(slot) * r->stride;
     if constexpr ( hot_enabled ) {
       if ( hot.available ) spill_hot();
-      hot = { p, r, slot, false };
+      hot.bind(p, *r, slot, __fib_classes_by_size.requests[cls - 1], false);
     }
     return { p, r->lengths.get(slot, r->capacity) };
   }
@@ -558,7 +576,7 @@ private:
     r.used = 1;
     if constexpr ( hot_enabled ) {
       if ( hot.available ) spill_hot();
-      hot = { r.address, &r, 0, false };
+      hot.bind(r.address, r, 0, __fib_pages_by_rank.requests[rank], false);
     }
     return { r.address, r.capacity };
   }
@@ -596,6 +614,7 @@ private:
     const usize bytes = usize(__fib_topology.sizes[rank]) * __fib_unit;
     r->capacity = bytes - __fib_diagnostic;
     r->slots = 1;
+    r->multiplier = 1;
     r->tier = __fib_tier(size);
     account(tier_bytes[r->tier], tier_bytes[r->tier] + bytes);
     r->set(0, true);
@@ -603,7 +622,7 @@ private:
     publish_run(*r);
     if constexpr ( hot_enabled ) {
       if ( hot.available ) spill_hot();
-      hot = { r->address, r, 0, false };
+      hot.bind(r->address, *r, 0, __fib_pages_by_rank.requests[rank], false);
       remember_hint(r->address, r);
     }
     return { r->address, r->capacity };
@@ -965,56 +984,57 @@ public:
     return true;
   }
 
-  [[gnu::always_inline]] chunk
-  push(usize n) noexcept
+private:
+  [[gnu::noinline]] chunk
+  push_uncached(usize n) noexcept
   {
-    __fib_gate::owner access{ __gate };
-    if constexpr ( __default_launder ) return launder(n);
     if constexpr ( hot_enabled ) {
       if ( n && n < __fib_unit ) {
-        if ( hot.available ) {
-          auto &r = *hot.run;
-          if ( r.cls && usize(r.capacity) - n <= n / 2 + 31 ) {
-            hot.available = false;
-            r.set(hot.slot, true);
-            return { hot.ptr, r.capacity };
-          }
-          spill_hot();
-        }
-        const auto [cls, magazine] = __fib_classes_by_size.entries[(n - 1) / 32];
-        auto &cache = recent[magazine];
-        if ( !cache.empty() ) {
-          const auto entry = cache.take();
-          entry.run->set(entry.slot, true);
-          hot = { entry.ptr, entry.run, entry.slot, false };
-          return { entry.ptr, entry.run->capacity };
-        }
+        const auto cls = __fib_classes_by_size.entries[(n - 1) / 32].cls;
         if ( auto *r = active[cls] ) return take_slot(r);
       } else if ( n >= __fib_unit && n <= __fib_direct_limit ) {
         const auto rank = __fib_ranks.entries[(n + __fib_unit - 1) / __fib_unit];
-        // a small slot can also have a capacity of 4096 bytes
-        if ( hot.available && !hot.run->cls && hot.run->rank == rank ) {
-          hot.available = false;
-          hot.run->set(0, true);
-          return { hot.ptr, hot.run->capacity };
-        }
         if ( auto *r = parked[rank] ) return take_parked(*r, rank);
       }
     }
     return allocate(n);
   }
 
+public:
+  [[gnu::always_inline]] chunk
+  push(usize n) noexcept
+  {
+    __fib_gate::owner access{ __gate };
+    if constexpr ( __default_launder ) return launder(n);
+    if constexpr ( hot_enabled ) {
+      if ( hot.available && hot.requests.contains(n) ) [[likely]] {
+        hot.available = false;
+        micron::atom::store(hot.live, u8{ 1 }, micron::atomic_release);
+        return { hot.ptr, hot.capacity };
+      }
+      if ( n && n < __fib_unit ) {
+        if ( hot.available ) [[unlikely]]
+          spill_hot();
+        auto &cache = recent[__fib_classes_by_size.entries[(n - 1) / 32].magazine];
+        if ( !cache.empty() ) [[likely]] {
+          const auto entry = cache.take();
+          entry.run->set(entry.slot, true);
+          // build the full cache entry only if this slot comes straight back
+          last_magazine_ptr = reinterpret_cast<uintptr_t>(entry.ptr);
+          return { entry.ptr, entry.run->capacity };
+        }
+      }
+    }
+    return push_uncached(n);
+  }
+
   [[gnu::always_inline]] bool
   __hot_pop(byte *p) noexcept
   {
     if constexpr ( hot_enabled ) {
-      if ( p == hot.ptr && !hot.available ) {
-        auto &r = *hot.run;
-        if ( r.temporal ) return false;
-        if ( r.set(hot.slot, false) )
-          purge(*r.window);
-        else
-          hot.available = true;
+      if ( p == hot.ptr && !hot.available ) [[likely]] {
+        micron::atom::store(hot.live, u8{}, micron::atomic_release);
+        hot.available = true;
         return true;
       }
     }
@@ -1025,7 +1045,7 @@ public:
   __hot_base_of(byte *p) const noexcept
   {
     if constexpr ( hot_enabled )
-      if ( hot.ptr && !hot.available && reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(hot.ptr) < hot.run->capacity )
+      if ( hot.ptr && !hot.available && reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(hot.ptr) < hot.capacity )
         return hot.ptr;
     return nullptr;
   }
@@ -1036,7 +1056,7 @@ public:
     if constexpr ( hot_enabled ) {
       const auto page = reinterpret_cast<uintptr_t>(p) / __fib_unit;
       const auto &hint = hints[hint_index(page)];
-      if ( hint.tag == page + 1 ) {
+      if ( hint.tag == page + 1 ) [[likely]] {
         auto &r = *hint.run;
         if ( r.temporal ) return false;
         if ( !r.cls ) return r.address == p && r.has(0) && cache_whole(r);
@@ -1106,8 +1126,11 @@ public:
     auto *region = __fib_lookup(last.ptr);
     if ( region->direct )
       static_cast<__fib_direct *>(region)->temporal = true;
-    else
-      run_at(region, last.ptr)->temporal = true;
+    else {
+      auto *r = run_at(region, last.ptr);
+      if ( hot.run == r ) hot = {};
+      r->temporal = true;
+    }
     return last;
   }
 
@@ -1501,21 +1524,25 @@ private:
     return count;
   }
 
+  [[gnu::noinline]] void
+  poll_inbox() noexcept
+  {
+    if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) {
+      drain_remote<2>();
+      remote_polls = 1;
+    } else
+      remote_polls = idle_poll_interval;
+  }
+
 public:
-  void
+  [[gnu::always_inline]] void
   __poll_remote() noexcept
   {
-    if constexpr ( !hot_enabled ) {
+    if constexpr ( !hot_enabled )
       __maybe_drain();
-      return;
-    }
-    if constexpr ( __default_multithread_safe ) {
-      if ( --remote_polls ) return;
-      if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) {
-        drain_remote<2>();
-        remote_polls = 1;
-      } else
-        remote_polls = idle_poll_interval;
+    else if constexpr ( __default_multithread_safe ) {
+      if ( !--remote_polls ) [[unlikely]]
+        poll_inbox();
     }
   }
 

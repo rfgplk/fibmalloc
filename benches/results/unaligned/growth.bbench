@@ -1,0 +1,31 @@
+=== fibmalloc comparison ===
+
+[cold growth, 32 KiB grants, latency in ticks]
+op                      impl                         N         p50       p99.9    switches  faults/run
+------------------------------------------------------------------------------------------------------
+first 8 MiB             fibmalloc                 8448    59259.00    55488903         111        3620
+next 24 MiB             fibmalloc                25344    58420.50    33635655         214        9086
+first 8 MiB             fibmalloc (16 MiB)        8448      885.00        6066           1           0
+next 24 MiB             fibmalloc (16 MiB)       25344    55671.00    31418184         231        7996
+first 8 MiB             abcmalloc                 8448    47248.50    45311913          47        2343
+next 24 MiB             abcmalloc                25344    47098.50    34580631         254        6926
+first 8 MiB             jemalloc                  8448    45597.00    41165961          72        2086
+next 24 MiB             jemalloc                 25344    45598.50    34155105         225        6256
+first 8 MiB             mimalloc                  8448      132.00      510591           5           4
+next 24 MiB             mimalloc                 25344      129.00     3378288          40          12
+first 8 MiB             rpmalloc                  8448    41391.00    59897244          51        2050
+next 24 MiB             rpmalloc                 25344    41215.50    34534317         237        6147
+first 8 MiB             snmalloc                  8448    37051.50    35852439          55        2053
+next 24 MiB             snmalloc                 25344    36804.00    35055738         208        6159
+first 8 MiB             tcmalloc                  8448    42582.00    44666241          46        2076
+next 24 MiB             tcmalloc                 25344    42748.50    42720180         240        6168
+first 8 MiB             libumem                   8448    66042.00    61564836         135        2286
+next 24 MiB             libumem                  25344    65949.00    36056889         331        6248
+first 8 MiB             glibc                     8448    42409.50    40866018          45        2049
+next 24 MiB             glibc                    25344    42180.00    43206837         240        6147
+first 8 MiB             gperftools                8448    42574.50    34517250          51        2052
+next 24 MiB             gperftools               25344    42561.00    36091593         239        6155
+first 8 MiB             tbbmalloc                 8448    46389.00    42747300          61        2196
+next 24 MiB             tbbmalloc                25344    46419.00    34115448         218        6604
+
+=== done ===

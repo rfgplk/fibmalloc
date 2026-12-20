@@ -1,6 +1,10 @@
 # fibmalloc measurements on 20 December 2026
 
-[Open the interactive comparison](comparison.html) locally to switch between p50, p99.9, elapsed time and peak RSS. Select any cell to see the seven paired rounds. The [README graphs](../../README.md#benchmark-results) show how the results vary with allocation size and alignment.
+The [latest measurements](unaligned/README.md) include [cycles and retired instructions](../../README.md#comparison) for twelve configurations, an updated [interactive workload comparison](unaligned/comparison.html) and an [18-case size sweep](unaligned/size-sweep/).
+
+## Whole-grant cache at `7d4e4a6`
+
+[Open the interactive comparison](comparison.html) locally to switch between p50, p99.9, elapsed time and peak RSS. Select any cell to see the seven paired rounds. The measurements below compare `7d4e4a6` with `f714de9`. The [current README graphs](../../README.md#benchmark-results) use the later cache changes.
 
 The largest gain came from reusing a whole grant on the owning worker. On a 4 KiB allocate, write and free loop, the median fell from **80.1 to 56.8 user core cycles**. For 4 KiB requests with 4 KiB alignment it fell from **116.3 to 61.8 cycles**. The aligned burst also needed 35% less peak RSS. The worker still starts with a 64 KiB window on this host.
 
@@ -9,8 +13,8 @@ The [profiling notes](profiling.md) trace these changes to the machine code and 
 ## Paired warm workloads
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../charts/workloads.github.png">
-  <img alt="Count of lower paired medians for tuned fibmalloc on 22 workloads against the original build and ten peers" src="../charts/workloads.light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="chart-sweep/workloads.github.png">
+  <img alt="Count of lower paired medians for tuned fibmalloc on 22 workloads against the original build and ten peers" src="chart-sweep/workloads.light.png">
 </picture>
 
 The chart counts a trace when the median of seven within-round ratios is below 1. Each trace has equal weight and ties are excluded. Google TCMalloc uses [active per-CPU caches](after-tcmalloc-percpu.json). Gperftools uses the system library. Each provider group ran separately, so a bar compares fibmalloc with that peer under the conditions of their paired run.

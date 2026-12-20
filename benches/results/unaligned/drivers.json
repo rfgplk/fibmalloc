@@ -1,0 +1,150 @@
+{
+  "fib": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/fib",
+      "-I/code/C++/fibmalloc/src",
+      "/code/C++/fibmalloc/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/bin/vs/allocation_profile-fib"
+    ],
+    "sha256": "347e2cea3bf7670a96a1a8afae42420cec99485982195cf1812a256675bd069e",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "headers": "9407556342e84f199fa8011678e66546160a0493ac7a9beec2a4d59420239c1f"
+  },
+  "fib-provisioned": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/fib",
+      "-DFIBMALLOC_BENCH_PROVISIONED",
+      "-I/code/C++/fibmalloc/src",
+      "/code/C++/fibmalloc/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/bin/vs/allocation_profile-fib-hpc"
+    ],
+    "sha256": "7c9e16e55d70241dbcd05b70748c2f2f36925a4f5c8dda0b0ef1f3b33ea7325b",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "headers": "9407556342e84f199fa8011678e66546160a0493ac7a9beec2a4d59420239c1f"
+  },
+  "prior": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/fib",
+      "-I/code/C++/fibmalloc/src",
+      "/code/C++/fibmalloc/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/bin/vs/allocation_profile-fib"
+    ],
+    "sha256": "e2115313abf4d23f3b46373e61bf82cb03bf380839ac111d0a7cff989cda2a63",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "headers": "066eedbbdf88d3bc10fac12cb77e64e05dd0856bf53625958e80d51509f93748"
+  },
+  "abc": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/tune/original/.build/abc",
+      "-I/code/C++/fibmalloc/.build/tune/original/.build/reference/src",
+      "/code/C++/fibmalloc/.build/tune/original/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/.build/tune/original/bin/vs/allocation_profile-abc"
+    ],
+    "sha256": "3e08783c195f40912c21d9bac53349eb3d7fde0945e675619c4df848943df3da",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "headers": "50ab9b28d4da3ab47c4d4eacd33b2122603694c972ba4eb18ddec2a403728a43",
+    "revision": "08b137fa36f75c73cf1ff38b4bf1e899bd855aad"
+  },
+  "gperftools": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DFIBMALLOC_BENCH_EXTERNAL_C",
+      "-fno-builtin",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/tune/original/.build/fib",
+      "-I/code/C++/fibmalloc/.build/tune/original/src",
+      "/code/C++/fibmalloc/.build/tune/original/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/.build/tune/original/bin/vs/allocation_profile-external"
+    ],
+    "sha256": "2bca31f11da6279aa39619e1bea645a41e896176571d4502a853075b24feeefa",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "revision": null,
+    "library": "/usr/lib64/libtcmalloc.so.4.6.5",
+    "library_sha256": "ec07dd655dcb03c1d39f253a3a070f6f91f0f8e843c7e35974d540b2f3671348",
+    "verified_symbols": [
+      "malloc",
+      "free",
+      "posix_memalign",
+      "malloc_usable_size"
+    ]
+  },
+  "snmalloc": {
+    "command": [
+      "g++",
+      "-std=c++23",
+      "-O3",
+      "-march=native",
+      "-w",
+      "-pthread",
+      "-DABCMALLOC_DISABLE",
+      "-DFIBMALLOC_BENCH_EXTERNAL_C",
+      "-fno-builtin",
+      "-DMICRON_ABCMALLOC_STD=1",
+      "-I/code/C++/fibmalloc/.build/tune/original/.build/fib",
+      "-I/code/C++/fibmalloc/.build/tune/original/src",
+      "/code/C++/fibmalloc/.build/tune/original/benches/allocation_profile.cpp",
+      "-o",
+      "/code/C++/fibmalloc/.build/tune/original/bin/vs/allocation_profile-external"
+    ],
+    "sha256": "2bca31f11da6279aa39619e1bea645a41e896176571d4502a853075b24feeefa",
+    "micron": "b0a8e79867e2974f406c44ce04318a7e9d2af65b",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "revision": "28004f0ef67aef24d2d8a63af9f3e8727abfc283",
+    "library": "/code/C++/fibmalloc/bin/external/snmalloc/28004f0ef67aef24d2d8a63af9f3e8727abfc283-54631db62ac4/build/libsnmallocshim.so",
+    "library_sha256": "dde3215247fd5b05305aa218ede660d829bc5e8469ff6f95e10697db1e9ff858",
+    "verified_symbols": [
+      "malloc",
+      "free",
+      "posix_memalign",
+      "malloc_usable_size"
+    ]
+  }
+}

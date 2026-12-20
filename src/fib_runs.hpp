@@ -16,12 +16,35 @@ inline constexpr usize __fib_diagnostic = __fib_doctor ? __hdr_offset : 0;
 inline constexpr usize __fib_rz = __default_redzone ? __default_redzone_size : 0;
 inline constexpr usize __fib_head = __fib_diagnostic + __fib_rz;
 
+struct __fib_interval {
+  u32 first, span;
+
+  constexpr bool
+  contains(usize n) const noexcept
+  {
+    return n - first <= span;
+  }
+};
+
+inline constexpr auto __fib_pages_by_rank = [] {
+  struct table {
+    __fib_interval requests[__fib_rank_count]{};
+  } result;
+  for ( unsigned i = 1; i <= __fib_direct_limit / __fib_unit; ++i ) {
+    auto &entry = result.requests[__fib_ranks.entries[i]];
+    if ( !entry.first ) entry.first = i == 1 ? __fib_unit : (i - 1) * __fib_unit + 1;
+    entry.span = i * __fib_unit - entry.first;
+  }
+  return result;
+}();
+
 inline constexpr auto __fib_classes_by_size = [] {
   struct table {
     struct entry {
       u8 cls, magazine;
     };
     entry entries[128]{};
+    __fib_interval requests[128]{};
     unsigned count{};
   } result;
   for ( usize i = 0; i < 128; ++i ) {
@@ -37,6 +60,9 @@ inline constexpr auto __fib_classes_by_size = [] {
     const auto cls = u8(capacity / 32);
     if ( !i || result.entries[i - 1].cls != cls ) ++result.count;
     result.entries[i] = { cls, u8(result.count - 1) };
+    // allow half the request plus 31 bytes of slack without crossing into whole pages
+    const auto first = u32((capacity - 30) * 2 / 3);
+    result.requests[i] = { first, u32(micron::min(capacity, __fib_unit - 1)) - first };
   }
   return result;
 }();
@@ -44,7 +70,7 @@ inline constexpr auto __fib_classes_by_size = [] {
 static_assert(
     [] {
       for ( usize n = 1; n < __fib_unit; n += 32 )
-        if ( usize(__fib_classes_by_size.entries[(n - 1) / 32].cls) * 32 - n > n / 2 + 31 ) return false;
+        if ( !__fib_classes_by_size.requests[(n - 1) / 32].contains(n) ) return false;
       return true;
     }(),
     "the last-slot reuse interval must include the first request in each size class");
@@ -128,11 +154,25 @@ template<> struct __fib_lengths<true> {
   }
 };
 
+// a stride times its multiplier is bit 15 in a 32 bit word
+// strides are multiples of 32 so offsets repeat no sooner than four mib
+// within one window only exact slot starts rotate into the slot range
+constexpr u32
+__fib_slot_multiplier(u16 stride) noexcept
+{
+  const auto shift = micron::countr_zero(stride);
+  const u32 odd = stride >> shift;
+  // each step doubles the number of correct low bits
+  u32 inverse = 1;
+  for ( unsigned i = 0; i < 5; ++i ) inverse *= 2 - odd * inverse;
+  return inverse << (15 - shift);
+}
+
 struct __fib_run {
   __fib_window *window{};
   __fib_run *next{}, *prev{};
   byte *address{};
-  u32 capacity{}, reciprocal{};
+  u32 capacity{}, multiplier{};
   u16 node{}, stride{}, slots{}, used{}, retired{};
   u8 cls{}, tier{}, magazine{};
   bool listed{}, parked{}, temporal{}, trim{};
@@ -167,10 +207,9 @@ struct __fib_run {
   index(const void *p) const noexcept
   {
     const usize d = reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(address);
-    const u32 slot = (u32(d >> 5) * reciprocal) >> 16;
-    // whole grants have a single slot with zero stride
-    // check the exact offset since reciprocal multiplication rounds down
-    return slot < slots && usize(slot) * stride == d ? int(slot) : -1;
+    if ( d >= __fib_window_bytes ) return -1;
+    const auto slot = micron::rotr(u32(d) * multiplier, 15);
+    return slot < slots ? int(slot) : -1;
   }
 };
 
@@ -307,7 +346,8 @@ inline bool
 __fib_run::set(unsigned slot, bool on) noexcept
 {
   micron::atom::store(&live[slot], u8(on), micron::atomic_release);
-  if ( !trim ) return false;
+  if ( !trim ) [[likely]]
+    return false;
   if ( on ) {
     ++window->live_objects;
     return false;

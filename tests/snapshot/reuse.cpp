@@ -2,9 +2,55 @@
 // See LICENSE for details.
 #include "../../src/cmalloc.hpp"
 
+namespace
+{
+bool
+check_slots()
+{
+  static byte storage[abc::__fib_window_bytes + 2];
+  abc::__fib_run run{};
+  run.address = storage + 1;
+  for ( unsigned stride = 32; stride <= 4096 + 64; stride += 32 ) {
+    run.stride = stride;
+    run.slots = micron::min(usize{ 128 }, abc::__fib_window_bytes / stride);
+    run.multiplier = abc::__fib_slot_multiplier(stride);
+    const unsigned end = stride * run.slots;
+    if ( run.index(storage) != -1 || run.index(run.address + end) != -1 ) return false;
+    for ( unsigned offset = 0; offset < end; ++offset ) {
+      const int expected = offset % stride ? -1 : int(offset / stride);
+      if ( run.index(run.address + offset) != expected ) return false;
+    }
+  }
+  return true;
+}
+
+bool
+check_intervals()
+{
+  for ( unsigned i = 0; i < 128; ++i ) {
+    const auto capacity = abc::__fib_classes_by_size.entries[i].cls * usize{ 32 };
+    const auto sizes = abc::__fib_classes_by_size.requests[i];
+    for ( usize n = 0; n <= abc::__fib_unit; ++n ) {
+      const bool fits = n && n < abc::__fib_unit && capacity >= n && capacity - n <= n / 2 + 31;
+      if ( fits != sizes.contains(n) ) return false;
+    }
+  }
+  for ( usize n = abc::__fib_unit; n <= abc::__fib_direct_limit; ++n ) {
+    const auto rank = abc::__fib_ranks.entries[(n + abc::__fib_unit - 1) / abc::__fib_unit];
+    for ( unsigned i = 0; i < abc::__fib_rank_count; ++i ) {
+      const auto sizes = abc::__fib_pages_by_rank.requests[i];
+      if ( (i == rank) != sizes.contains(n) ) return false;
+    }
+  }
+  return true;
+}
+}      // namespace
+
 int
 main()
 {
+  if ( !check_slots() || !check_intervals() ) return 28;
+
   // a 768 byte slot can span two pages and hit either hint
   // only the exact start can release it
   byte *slots[48]{};

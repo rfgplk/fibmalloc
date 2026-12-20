@@ -249,6 +249,13 @@ __route_dealloc_slow(__arena *me, byte *p, usize sz) noexcept
   return owner->__remote_push(p, sz);
 }
 
+[[gnu::noinline]] static inline bool
+__route_dealloc_hint(__arena *me, byte *p, usize sz) noexcept
+{
+  if ( me->__hint_pop(p) ) return true;
+  return __route_dealloc_slow(me, p, sz);
+}
+
 [[gnu::always_inline]] static inline bool
 __route_dealloc(byte *p, usize sz) noexcept
 {
@@ -256,8 +263,9 @@ __route_dealloc(byte *p, usize sz) noexcept
   if ( !me ) [[unlikely]]
     return __route_dealloc_slow(nullptr, p, sz);
   __fib_gate::owner access{ me->__gate };
-  if ( me->__hot_pop(p) || me->__hint_pop(p) ) return true;
-  return __route_dealloc_slow(me, p, sz);
+  if ( me->__hot_pop(p) ) [[likely]]
+    return true;
+  return __route_dealloc_hint(me, p, sz);
 }
 
 [[gnu::always_inline]] static inline bool

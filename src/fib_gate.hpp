@@ -17,34 +17,34 @@ class __fib_gate
 {
   static constexpr int private_expedited = 1 << 3, register_expedited = 1 << 4;
   micron::atomic_flag borrowers{};
-  bool active{}, requested{};
+  u8 active{}, requested{};
   const bool expedited = __default_multithread_safe && micron::posix::membarrier(register_expedited, 0, 0) == 0;
 
-  [[gnu::always_inline]] bool
-  enter() noexcept
+  [[gnu::always_inline]] u8
+  request_on_entry() noexcept
   {
-    micron::atom::store(&active, true, micron::atomic_release);
+    micron::atom::store(&active, u8{ 1 }, micron::atomic_release);
     if ( expedited ) [[likely]]
       micron::atom::signal_fence(micron::atomic_seq_cst);
     else
       micron::atom::thread_fence(micron::atomic_seq_cst);
-    return !micron::atom::load(&requested, micron::atomic_acquire);
+    return micron::atom::load(&requested, micron::atomic_acquire);
   }
 
   [[gnu::cold, gnu::noinline]] void
   yield_to_borrower() noexcept
   {
     do {
-      micron::atom::store(&active, false, micron::atomic_release);
+      micron::atom::store(&active, u8{}, micron::atomic_release);
       while ( micron::atom::load(&requested, micron::atomic_acquire) ) __cpu_pause();
-    } while ( !enter() );
+    } while ( request_on_entry() );
   }
 
 public:
   class owner
   {
     __fib_gate &g;
-    bool nested{};
+    u8 nested{};
 
   public:
     [[gnu::always_inline]] explicit owner(__fib_gate &gate) noexcept : g(gate)
@@ -52,7 +52,7 @@ public:
       if constexpr ( __default_multithread_safe ) {
         // only the outer guard can hand the arena to a waiting borrower
         nested = micron::atom::load(&g.active, micron::atomic_relaxed);
-        if ( !g.enter() && !nested ) [[unlikely]]
+        if ( g.request_on_entry() > nested ) [[unlikely]]
           g.yield_to_borrower();
       }
     }
@@ -78,7 +78,7 @@ public:
     explicit exclusive(__fib_gate &gate) noexcept : g(gate), lock(&g.borrowers)
     {
       if constexpr ( __default_multithread_safe ) {
-        micron::atom::store(&g.requested, true, micron::atomic_release);
+        micron::atom::store(&g.requested, u8{ 1 }, micron::atomic_release);
         if ( !g.expedited )
           micron::atom::thread_fence(micron::atomic_seq_cst);
         else if ( micron::posix::membarrier(private_expedited, 0, 0) != 0 ) {
@@ -95,7 +95,7 @@ public:
       return acquired;
     }
 
-    ~exclusive() { micron::atom::store(&g.requested, false, micron::atomic_release); }
+    ~exclusive() { micron::atom::store(&g.requested, u8{}, micron::atomic_release); }
 
     exclusive(const exclusive &) = delete;
     exclusive &operator=(const exclusive &) = delete;

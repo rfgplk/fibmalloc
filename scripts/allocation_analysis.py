@@ -15,6 +15,7 @@ from allocation_bench import (
     MODES,
     PERCENTILES,
     check_live_set,
+    per_roundtrip,
 )
 from prepare import ROOT
 from run_vs import PEERS as COMPARISONS
@@ -160,14 +161,12 @@ def roundtrip(run):
     count = row["samples"]
     enabled, running = row["enabled_ns"], row["running_ns"]
     coverage = running / enabled if enabled else 0
-    cycles = None
-    if not row["perf_errno"] and coverage >= 0.99 and row["core_cycles"] > 0:
-        cycles = row["core_cycles"] / (count * coverage)
     return {
         "samples": count,
         "elapsed_ns_per_roundtrip": row["elapsed_ns"] / count,
         "ticks_per_roundtrip": row["ticks"] / count,
-        "core_cycles_per_roundtrip": cycles,
+        "core_cycles_per_roundtrip": per_roundtrip(row, "core_cycles"),
+        "instructions_per_roundtrip": per_roundtrip(row, "instructions"),
         "pmu_running_pct": 100 * coverage,
         "minor_faults": row["minor_faults"],
         "context_switches": row["context_switches"],

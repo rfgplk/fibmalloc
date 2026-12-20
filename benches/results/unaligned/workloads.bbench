@@ -1,0 +1,257 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          75         102         138      174.72        4704        4576
+tiny16                  prior                1000000          90         117         162      208.34        4708        4580
+tiny16                  abcmalloc            1000000         138         168         402      222.10        4652        4524
+tiny16                  gperftools           1000000          81          99         165      150.98        8528        8400
+tiny16                  snmalloc             1000000          72          90         255      152.21        4784        4656
+tiny32                  fibmalloc            1000000          75         105         147      151.37        4708        4580
+tiny32                  prior                1000000          90         117         159      142.21        4720        4592
+tiny32                  abcmalloc            1000000         138         171         330      195.53        4660        4532
+tiny32                  gperftools           1000000          81          99         189      167.53        8532        8404
+tiny32                  snmalloc             1000000          72          90         222      149.66        4756        4628
+tiny64                  fibmalloc            1000000          75          99         180      158.03        4704        4576
+tiny64                  prior                1000000          90         120         174      174.57        4716        4588
+tiny64                  abcmalloc            1000000         141         171         630      205.05        4656        4528
+tiny64                  gperftools           1000000          81          99         159      148.06        8540        8412
+tiny64                  snmalloc             1000000          75         120         273      168.65        4772        4644
+tiny128                 fibmalloc            1000000          75         102         168      134.69        4700        4572
+tiny128                 prior                1000000          90         123         267      178.04        4712        4584
+tiny128                 abcmalloc            1000000         138         177         573      255.23        4648        4520
+tiny128                 gperftools           1000000          81         102         177      159.05        8528        8400
+tiny128                 snmalloc             1000000          72         150         273      127.68        4764        4636
+tiny256                 fibmalloc            1000000          75          99         138      143.05        4700        4572
+tiny256                 prior                1000000          90         120         180      142.61        4708        4580
+tiny256                 abcmalloc            1000000         141         174         381      226.99        4624        4496
+tiny256                 gperftools           1000000          81         102         207      121.70        8536        8408
+tiny256                 snmalloc             1000000          72         159         246      137.92        4784        4656
+tiny512                 fibmalloc            1000000          75         102         138      116.59        4700        4572
+tiny512                 prior                1000000          93         123         162      130.55        4708        4580
+tiny512                 abcmalloc            1000000         141         171         336      178.85        4656        4528
+tiny512                 gperftools           1000000          81         102         144      115.48        8536        8408
+tiny512                 snmalloc             1000000          72         162         228      131.97        4764        4636
+small-churn             fibmalloc            1000000         117         189         537      165.45        5332        5204
+small-churn             prior                1000000         123         186         612      192.14        5312        5184
+small-churn             abcmalloc            1000000         180         261         669      206.66        4748        4620
+small-churn             gperftools           1000000          87         135         435      138.20        8768        8640
+small-churn             snmalloc             1000000          87         318         951      165.87        5032        4904
+medium                  fibmalloc            1000000         123         231         558      187.15        7104        6976
+medium                  prior                1000000         126         234         621      194.28        7092        6964
+medium                  abcmalloc            1000000         177         228         681      268.80        5120        4992
+medium                  gperftools           1000000          87         144         498      189.03        9136        9008
+medium                  snmalloc             1000000         117         294        1308      166.99        5280        5152
+page4k                  fibmalloc            1000000          75         102         144      162.65        4700        4572
+page4k                  prior                1000000          90         120         267      153.33        4716        4588
+page4k                  abcmalloc            1000000         165         204         471      174.06        4712        4584
+page4k                  gperftools           1000000          84         102         258      125.76        8532        8404
+page4k                  snmalloc             1000000          84         135         198      158.96        4784        4656
+page8k                  fibmalloc            1000000          75         102         144      113.00        4708        4580
+page8k                  prior                1000000          90         120         300      155.08        4720        4592
+page8k                  abcmalloc            1000000         168         204         642      246.95        4652        4524
+page8k                  gperftools           1000000          84         102         294      173.40        8524        8396
+page8k                  snmalloc             1000000          84         132         270      127.08        4788        4660
+page16k                 fibmalloc            1000000          75         105         138      123.83        4984        4856
+page16k                 prior                1000000          90         120         273      124.08        4988        4860
+page16k                 abcmalloc            1000000         168         204         375      215.99        4696        4568
+page16k                 gperftools           1000000          84         102         300      157.74        8528        8400
+page16k                 snmalloc             1000000          84         135         189      125.98        4784        4656
+page32k                 fibmalloc            1000000          75         102         147      110.67        5116        4988
+page32k                 prior                1000000          90         120         219      127.01        5112        4984
+page32k                 abcmalloc            1000000         168         204         435      205.91        4704        4576
+page32k                 gperftools           1000000          84         102         315      143.12        8528        8400
+page32k                 snmalloc             1000000          84         132         195      129.02        4788        4660
+page64k                 fibmalloc            1000000          75         102         141      152.55        5504        5376
+page64k                 prior                1000000          90         120         162      175.26        5496        5368
+page64k                 abcmalloc            1000000         186         219         396      191.53        4716        4588
+page64k                 gperftools           1000000          84         105         270      126.70        8528        8400
+page64k                 snmalloc             1000000          90         147         207      135.57        4796        4668
+aligned4k               fibmalloc            1000000         108         138         186      141.29        4724        4596
+aligned4k               prior                1000000         129         165         312      194.72        4716        4588
+aligned4k               abcmalloc            1000000         198         234         669      254.61        4716        4588
+aligned4k               gperftools           1000000         117         141         312      188.95        8548        8420
+aligned4k               snmalloc             1000000         117         168         315      163.75        4792        4664
+aligned64k              fibmalloc            1000000         111         138         258      137.35        5524        5396
+aligned64k              prior                1000000         132         174         336      168.86        5536        5408
+aligned64k              abcmalloc            1000000         219         255         537      218.89        4736        4608
+aligned64k              gperftools           1000000         669         987       20202      592.95        8704        8576
+aligned64k              snmalloc             1000000         117         171         333      173.00        4796        4668
+frame                   fibmalloc            1000000          84         144         516      116.47        6392        6264
+frame                   prior                1000000          87         150         387      119.94        6456        6328
+frame                   abcmalloc            1000000         138         252         576      175.29        4832        4704
+frame                   gperftools           1000000          66         123         432      112.75        8832        8704
+frame                   snmalloc             1000000          69         288         903      120.79        5140        5012
+server                  fibmalloc            1000000         132         276         690      205.46        6616        6488
+server                  prior                1000000         132         219         636      187.14        6596        6468
+server                  abcmalloc            1000000         216         474         936      326.44        5160        5032
+server                  gperftools           1000000          90         153         510      160.55        9008        8880
+server                  snmalloc             1000000         102         327        1116      174.98        5264        5136
+compute                 fibmalloc            1000000         132         291         927      206.00       12096       11968
+compute                 prior                1000000         126         279         900      218.70       12096       11968
+compute                 abcmalloc            1000000         279       10926       36951      854.48        9952        8684
+compute                 gperftools           1000000          93         171         576      156.17        9208        9080
+compute                 snmalloc             1000000         126         579        1653      192.58        8096        7968
+extension               fibmalloc            1000000         102         318         786      122.52       19208       19080
+extension               prior                1000000         108         300         759      148.45       19200       19072
+extension               abcmalloc            1000000         186         510        1002      216.69        6708        6580
+extension               gperftools           1000000         102         288         747      130.22        9956        9828
+extension               snmalloc             1000000          81        3324       18996      500.39        6892        6764
+remote                  fibmalloc            1000000         219         369        1185     1831.94        5356        5292
+remote                  prior                1000000         219         354        1185     1664.55        5320        5256
+remote                  abcmalloc            1000000         333         846        1197     1742.62        5012        4948
+remote                  gperftools           1000000         156        2298        5403     2307.52        8920        8856
+remote                  snmalloc             1000000         150        2652        7194     1572.13        5236        5172
+c-small                 fibmalloc            1000000         120         189         483      217.23        6128        6000
+c-small                 prior                1000000         126         189         543      225.59        6128        6000
+c-small                 abcmalloc            1000000         192         285         687      253.66        4944        4816
+c-small                 gperftools           1000000          84         135         495      149.39        8772        8644
+c-small                 snmalloc             1000000          90         318         963      203.15        5052        4924
+posix4k                 fibmalloc            1000000         123         153         195      189.50        5680        5552
+posix4k                 prior                1000000         150         177         285      236.69        5624        5496
+posix4k                 abcmalloc            1000000         336         405         777      426.96        4928        4800
+posix4k                 gperftools           1000000         117         138         297      203.68        8548        8420
+posix4k                 snmalloc             1000000         117         171         276      171.04        4804        4676
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      588768           69      233991            2
+tiny16                  abcmalloc               8192          36            0      547499           45
+tiny32                  fibmalloc               8192      597771           69      221936            2
+tiny32                  abcmalloc               8192          33            0      554658           45
+tiny64                  fibmalloc               8192      612246           69      231291            2
+tiny64                  abcmalloc               8192          33            0      563202           45
+tiny128                 fibmalloc               8192      559407           69      222174            2
+tiny128                 abcmalloc               8192          33            0      570310           45
+tiny256                 fibmalloc               8192      580992           69      225593            2
+tiny256                 abcmalloc               8192          30            0      550453           45
+tiny512                 fibmalloc               8192      616077           69      233497            2
+tiny512                 abcmalloc               8192          33            0      546891           45
+small-churn             fibmalloc               8192      604899           69      533684          102
+small-churn             abcmalloc               8192          33            0      765942           65
+medium                  fibmalloc               8192      566586           69     1262347          566
+medium                  abcmalloc               8192          33            0      970179          129
+page4k                  fibmalloc               8192      552438           69      224084            2
+page4k                  abcmalloc               8192          30            0      686515           58
+page8k                  fibmalloc               8192      563721           69      233422            2
+page8k                  abcmalloc               8192          33            0      654709           57
+page16k                 fibmalloc               8192      599733           69      359248           71
+page16k                 abcmalloc               8192          30            0      666259           56
+page32k                 fibmalloc               8192      583170           69      393099          102
+page32k                 abcmalloc               8192          33            0      669523           55
+page64k                 fibmalloc               8192      601839           69      574179          203
+page64k                 abcmalloc               8192          33            0      720707           55
+aligned4k               fibmalloc               8192      590184           69      328378            2
+aligned4k               abcmalloc               8192          36            0      726828           58
+aligned64k              fibmalloc               8192      586617           69      655491          203
+aligned64k              abcmalloc               8192          30            0      822238           57
+frame                   fibmalloc               8192      546987           69      962820          394
+frame                   abcmalloc               8192          33            0      629803           78
+server                  fibmalloc               8192      553536           69     1097433          394
+server                  abcmalloc               8192          33            0     1076551          141
+compute                 fibmalloc               8192      583050           69     6888200         1587
+compute                 abcmalloc               8192          33            0     8753354          852
+extension               fibmalloc               8192      622611           69    16474312         3622
+extension               abcmalloc               8192          33            0     1694698          557
+remote                  fibmalloc               8192      561468           69    18760704          117
+remote                  abcmalloc               8192          33            0    12855599           93
+c-small                 fibmalloc               8192        1389            0      524577          103
+c-small                 abcmalloc               8192          33            0      640532           22
+posix4k                 fibmalloc               8192        1131            0      373713           12
+posix4k                 abcmalloc               8192          33            0     1003909           15
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  prior                      7        0.83        0.85        0.88        1.00
+tiny16                  abcmalloc                  7        0.54        0.41        0.79        1.01
+tiny16                  gperftools                 7        0.93        0.96        1.11        0.55
+tiny16                  snmalloc                   7        1.04        0.53        1.08        0.98
+tiny32                  prior                      7        0.83        0.88        0.98        1.00
+tiny32                  abcmalloc                  7        0.54        0.46        0.70        1.01
+tiny32                  gperftools                 7        0.93        0.79        0.93        0.55
+tiny32                  snmalloc                   7        1.04        0.66        1.04        0.99
+tiny64                  prior                      7        0.83        0.90        0.90        1.00
+tiny64                  abcmalloc                  7        0.52        0.44        0.81        1.01
+tiny64                  gperftools                 7        0.89        1.00        1.12        0.55
+tiny64                  snmalloc                   7        1.00        0.66        1.00        0.98
+tiny128                 prior                      7        0.83        0.64        0.93        0.99
+tiny128                 abcmalloc                  7        0.54        0.43        0.67        1.01
+tiny128                 gperftools                 7        0.93        0.94        0.92        0.55
+tiny128                 snmalloc                   7        1.04        0.55        1.08        0.98
+tiny256                 prior                      7        0.83        0.78        1.03        1.00
+tiny256                 abcmalloc                  7        0.53        0.36        0.68        1.01
+tiny256                 gperftools                 7        0.93        0.79        1.13        0.55
+tiny256                 snmalloc                   7        1.04        0.58        1.19        0.98
+tiny512                 prior                      7        0.81        0.87        0.85        1.00
+tiny512                 abcmalloc                  7        0.53        0.46        0.67        1.01
+tiny512                 gperftools                 7        0.89        0.98        1.09        0.55
+tiny512                 snmalloc                   7        1.04        0.66        1.00        0.99
+small-churn             prior                      7        0.97        0.98        0.96        1.00
+small-churn             abcmalloc                  7        0.67        0.80        0.81        1.12
+small-churn             gperftools                 7        1.38        1.07        1.30        0.61
+small-churn             snmalloc                   7        1.34        0.57        1.15        1.06
+medium                  prior                      7        0.95        0.98        0.99        1.00
+medium                  abcmalloc                  7        0.67        0.81        0.73        1.39
+medium                  gperftools                 7        1.37        1.12        1.15        0.78
+medium                  snmalloc                   7        1.05        0.43        1.08        1.35
+page4k                  prior                      7        0.83        0.58        0.92        1.00
+page4k                  abcmalloc                  7        0.45        0.36        0.74        1.00
+page4k                  gperftools                 7        0.93        0.59        1.17        0.55
+page4k                  snmalloc                   7        0.89        0.75        0.88        0.98
+page8k                  prior                      7        0.83        0.69        0.79        1.00
+page8k                  abcmalloc                  7        0.45        0.35        0.50        1.00
+page8k                  gperftools                 7        0.89        0.49        0.61        0.55
+page8k                  snmalloc                   7        0.89        0.63        0.79        0.98
+page16k                 prior                      7        0.81        0.85        1.03        1.00
+page16k                 abcmalloc                  7        0.44        0.38        0.61        1.06
+page16k                 gperftools                 7        0.89        0.49        0.73        0.58
+page16k                 snmalloc                   7        0.89        0.75        0.95        1.04
+page32k                 prior                      7        0.83        0.73        0.75        1.00
+page32k                 abcmalloc                  7        0.45        0.35        0.48        1.09
+page32k                 gperftools                 7        0.89        0.49        0.86        0.60
+page32k                 snmalloc                   7        0.89        0.77        0.87        1.07
+page64k                 prior                      7        0.81        0.87        0.96        1.00
+page64k                 abcmalloc                  7        0.40        0.36        0.83        1.17
+page64k                 gperftools                 7        0.89        0.53        1.18        0.65
+page64k                 snmalloc                   7        0.83        0.69        0.99        1.15
+aligned4k               prior                      7        0.84        0.68        0.95        1.00
+aligned4k               abcmalloc                  7        0.55        0.45        0.65        1.00
+aligned4k               gperftools                 7        0.92        0.57        0.98        0.55
+aligned4k               snmalloc                   7        0.92        0.79        0.93        0.99
+aligned64k              prior                      7        0.84        0.72        0.75        1.00
+aligned64k              abcmalloc                  7        0.50        0.44        0.60        1.17
+aligned64k              gperftools                 7        0.16        0.01        0.25        0.63
+aligned64k              snmalloc                   7        0.92        0.82        0.81        1.15
+frame                   prior                      7        0.97        1.18        0.97        1.00
+frame                   abcmalloc                  7        0.61        0.92        0.71        1.33
+frame                   gperftools                 7        1.27        1.28        1.03        0.72
+frame                   snmalloc                   7        1.22        0.62        1.01        1.26
+server                  prior                      7        1.02        1.07        0.98        1.00
+server                  abcmalloc                  7        0.61        0.75        0.72        1.28
+server                  gperftools                 7        1.50        1.33        1.41        0.74
+server                  snmalloc                   7        1.32        0.62        1.21        1.26
+compute                 prior                      7        1.05        1.00        1.09        1.00
+compute                 abcmalloc                  7        0.47        0.02        0.29        1.22
+compute                 gperftools                 7        1.39        1.57        1.51        1.31
+compute                 snmalloc                   7        1.05        0.55        1.08        1.50
+extension               prior                      7        0.97        1.05        0.99        1.00
+extension               abcmalloc                  7        0.55        0.76        0.64        2.86
+extension               gperftools                 7        1.00        0.99        0.87        1.93
+extension               snmalloc                   7        1.26        0.04        0.23        2.79
+remote                  prior                      7        1.00        1.00        0.94        1.01
+remote                  abcmalloc                  7        0.66        0.98        0.90        1.07
+remote                  gperftools                 7        1.42        0.22        0.77        0.60
+remote                  snmalloc                   7        1.46        0.16        1.11        1.02
+c-small                 prior                      7        0.95        0.90        0.95        1.00
+c-small                 abcmalloc                  7        0.62        0.71        0.81        1.24
+c-small                 gperftools                 7        1.41        1.05        1.33        0.70
+c-small                 snmalloc                   7        1.33        0.50        1.06        1.21
+posix4k                 prior                      7        0.82        0.76        0.87        1.01
+posix4k                 abcmalloc                  7        0.36        0.27        0.48        1.15
+posix4k                 gperftools                 7        1.05        0.70        1.07        0.66
+posix4k                 snmalloc                   7        1.05        0.87        1.10        1.18
+
+=== done ===

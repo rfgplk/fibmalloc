@@ -1,0 +1,367 @@
+=== fibmalloc comparison ===
+
+[warm workloads, median per process, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc            1000000          75          99         222      109.78        4728        4600
+tiny16                  rpmalloc             1000000          75          93         198      109.46        4492        4428
+tiny16                  mimalloc             1000000          96         117         315      141.01        6692        6564
+tiny16                  jemalloc             1000000          84         102         372      127.83        5308        5176
+tiny16                  libumem              1000000         168         201         648      165.90        6144        6072
+tiny16                  glibc                1000000          81          93         207      100.20        4384        4256
+tiny16                  tbbmalloc            1000000         171         219         648      167.26        4744        4740
+tiny16                  tcmalloc-default     1000000         180         222         663      184.02        7612        7544
+tiny32                  fibmalloc            1000000          75         102         447      117.96        4708        4580
+tiny32                  rpmalloc             1000000          75         114         456      123.33        4504        4440
+tiny32                  mimalloc             1000000          96         141         573      128.06        6692        6564
+tiny32                  jemalloc             1000000          84          99         585      127.42        5300        5168
+tiny32                  libumem              1000000         168         204         633      184.26        6156        6084
+tiny32                  glibc                1000000          81          96         144      117.99        4396        4268
+tiny32                  tbbmalloc            1000000         171         219         663      184.07        4748        4744
+tiny32                  tcmalloc-default     1000000         177         219         675      183.64        7616        7548
+tiny64                  fibmalloc            1000000          75         102         153       93.78        4732        4604
+tiny64                  rpmalloc             1000000          75         126         180      110.13        4524        4460
+tiny64                  mimalloc             1000000          96         180         573      127.11        6720        6592
+tiny64                  jemalloc             1000000          81         105         579      130.69        5304        5172
+tiny64                  libumem              1000000         165         204         492      141.26        6124        6052
+tiny64                  glibc                1000000          81          96         249      111.75        4380        4252
+tiny64                  tbbmalloc            1000000         159         207         651      176.88        4732        4728
+tiny64                  tcmalloc-default     1000000         180         222         678      190.43        7652        7584
+tiny128                 fibmalloc            1000000          75          99         237       83.28        4720        4592
+tiny128                 rpmalloc             1000000          75         129         291      103.44        4488        4424
+tiny128                 mimalloc             1000000         102         201         594      121.76        6316        4740
+tiny128                 jemalloc             1000000          81         108         582      124.69        5304        5172
+tiny128                 libumem              1000000         165         201         657      159.07        6148        6076
+tiny128                 glibc                1000000          81          96         309      101.07        4396        4268
+tiny128                 tbbmalloc            1000000         174         225         672      179.79        4756        4752
+tiny128                 tcmalloc-default     1000000         177         219         663      214.91        7672        7604
+tiny256                 fibmalloc            1000000          75          96         246      133.67        4704        4576
+tiny256                 rpmalloc             1000000          75         132         297       97.64        4452        4388
+tiny256                 mimalloc             1000000         102         204         465      162.45        6260        4732
+tiny256                 jemalloc             1000000          84         132         432      128.40        5296        5164
+tiny256                 libumem              1000000         171         201         642      192.34        6128        6060
+tiny256                 glibc                1000000          78          96         273      103.75        4396        4268
+tiny256                 tbbmalloc            1000000         174         225         669      172.34        4752        4748
+tiny256                 tcmalloc-default     1000000         180         219         666      207.65        7676        7608
+tiny512                 fibmalloc            1000000          75         102         159       85.13        4704        4576
+tiny512                 rpmalloc             1000000          78         111         285       95.84        4516        4452
+tiny512                 mimalloc             1000000         102         204         462      138.19        6328        4792
+tiny512                 jemalloc             1000000          84         240         384      116.73        5320        5188
+tiny512                 libumem              1000000         171         201         615      157.16        6112        6044
+tiny512                 glibc                1000000          81          96         141      109.60        4396        4268
+tiny512                 tbbmalloc            1000000         177         225         663      182.09        4740        4736
+tiny512                 tcmalloc-default     1000000         183         219         681      179.86        7676        7608
+small-churn             fibmalloc            1000000         117         189         618      150.84        5356        5228
+small-churn             rpmalloc             1000000          84         159         576      115.01        4712        4648
+small-churn             mimalloc             1000000          84         267         618      119.36        6660        6532
+small-churn             jemalloc             1000000          87         249         951      113.61        5452        5324
+small-churn             libumem              1000000         183         258         708      187.64        6332        6264
+small-churn             glibc                1000000          84         165         579      122.66        4528        4400
+small-churn             tbbmalloc            1000000         177         354         810      220.97        4908        4908
+small-churn             tcmalloc-default     1000000         183         243         684      230.49        7880        7812
+medium                  fibmalloc            1000000         120         234         618      161.04        7072        6944
+medium                  rpmalloc             1000000          93         201         651      143.31        5160        5096
+medium                  mimalloc             1000000         126         267        1248      171.83        6724        6596
+medium                  jemalloc             1000000          87         294         591      158.20        5824        5696
+medium                  libumem              1000000         219         336         834      212.88        6620        6556
+medium                  glibc                1000000         330         630        1263      353.98        4760        4632
+medium                  tbbmalloc            1000000         240         456         975      253.91        5112        5112
+medium                  tcmalloc-default     1000000         186         252        5427      191.56        8248        8184
+page4k                  fibmalloc            1000000          75         102         147      107.91        4688        4560
+page4k                  rpmalloc             1000000          93         114         321      147.93        4516        4452
+page4k                  mimalloc             1000000         147         204         636      155.92        6452        4804
+page4k                  jemalloc             1000000          84         279         411      128.58        5320        5188
+page4k                  libumem              1000000         171         204         594      173.57        6116        6048
+page4k                  glibc                1000000         162         192         390      177.53        4416        4288
+page4k                  tbbmalloc            1000000         174         222         639      174.49        4760        4756
+page4k                  tcmalloc-default     1000000         180         234        5190      231.73        7676        7608
+page8k                  fibmalloc            1000000          75         105         354      130.58        4712        4584
+page8k                  rpmalloc             1000000          93         114         234      136.72        4524        4460
+page8k                  mimalloc             1000000         147         207         642      191.40        6700        6572
+page8k                  jemalloc             1000000         117         288         612      150.59        5336        5204
+page8k                  libumem              1000000         957        1329        1947      733.27        6204        6132
+page8k                  glibc                1000000         156         192         648      177.86        4424        4296
+page8k                  tbbmalloc            1000000         240         288         750      200.99        4760        4756
+page8k                  tcmalloc-default     1000000         177         372        5157      230.73        7676        7608
+page16k                 fibmalloc            1000000          75         102         186      113.51        4972        4844
+page16k                 rpmalloc             1000000          90         111         261      131.17        4524        4460
+page16k                 mimalloc             1000000         147         204         633      161.55        6752        6624
+page16k                 jemalloc             1000000         192         327         732      192.85        5328        5196
+page16k                 libumem              1000000         960        1437        1947      688.21        6144        6072
+page16k                 glibc                1000000         159         198         654      169.05        4444        4316
+page16k                 tbbmalloc            1000000         243         291         756      221.89        4744        4740
+page16k                 tcmalloc-default     1000000         180        1521        5031      216.20        7684        7616
+page32k                 fibmalloc            1000000          75          99         231      110.20        5128        5000
+page32k                 rpmalloc             1000000          93         114         273       97.38        4536        4472
+page32k                 mimalloc             1000000         144         204         636      154.59        6760        6632
+page32k                 jemalloc             1000000         267         330         774      263.20        5344        5212
+page32k                 libumem              1000000         957        1446        2295      623.53        6196        6124
+page32k                 glibc                1000000         162         198         648      140.75        4436        4308
+page32k                 tbbmalloc            1000000         246         291         756      188.79        4784        4780
+page32k                 tcmalloc-default     1000000         180        3183        4731      208.11        7688        7620
+page64k                 fibmalloc            1000000          75          99         345       99.25        5520        5392
+page64k                 rpmalloc             1000000          93         114         588      134.66        4516        4452
+page64k                 mimalloc             1000000         147         204         639      172.04        6752        6624
+page64k                 jemalloc             1000000        1935        2547       29139     1281.38        5424        5292
+page64k                 libumem              1000000         948        1350        2289      642.59        6220        6148
+page64k                 glibc                1000000         171         207         660      194.40        4436        4308
+page64k                 tbbmalloc            1000000         243         294         744      216.35        4764        4760
+page64k                 tcmalloc-default     1000000         183        3357        4812      235.84        7688        7620
+aligned4k               fibmalloc            1000000         108         138         597      140.76        4720        4592
+aligned4k               rpmalloc             1000000         132         156         507      153.11        4512        4448
+aligned4k               mimalloc             1000000         246         321         756      243.60        6760        6632
+aligned4k               jemalloc             1000000         117         360         612      142.39        5332        5200
+aligned4k               libumem              1000000         630         834        1440      487.29        6176        6104
+aligned4k               glibc                1000000         306         375         810      295.54        4456        4328
+aligned4k               tbbmalloc            1000000         276         336         786      252.12        4768        4764
+aligned4k               tcmalloc-default     1000000         207         285        5352      240.72        7680        7612
+aligned64k              fibmalloc            1000000         108         138         225      133.62        5520        5392
+aligned64k              rpmalloc             1000000         165         195         660      184.18        4528        4464
+aligned64k              mimalloc             1000000         252         327         765      268.01        6720        6592
+aligned64k              jemalloc             1000000        2130        2727       27630     1475.67        5428        5296
+aligned64k              libumem              1000000         726        1023        1425      510.84        6176        6104
+aligned64k              glibc                1000000         309         369         813      302.08        4456        4328
+aligned64k              tbbmalloc            1000000         234         273         717      214.77        4768        4764
+aligned64k              tcmalloc-default     1000000        1530        4608       22839     1117.83        7644        7576
+frame                   fibmalloc            1000000          84         147         558      105.58        6476        6348
+frame                   rpmalloc             1000000          63         144         453       87.85        4788        4724
+frame                   mimalloc             1000000          66         219         597       91.37        6320        5904
+frame                   jemalloc             1000000          66         120        1167       90.02        5620        5492
+frame                   libumem              1000000         108         225         603      116.93        6408        6344
+frame                   glibc                1000000          69         321         867      111.41        4556        4428
+frame                   tbbmalloc            1000000         114         276         630      113.72        5004        5004
+frame                   tcmalloc-default     1000000         105         174         609      127.62        8024        7960
+server                  fibmalloc            1000000         132         270         693      181.74        6620        6492
+server                  rpmalloc             1000000          93         228         738      142.44        5144        5080
+server                  mimalloc             1000000          90         303        1260      156.09        6732        6604
+server                  jemalloc             1000000          87         291        3915      122.75        5704        5576
+server                  libumem              1000000         180         264         711      185.15        6540        6476
+server                  glibc                1000000          96         507         864      149.35        4908        4780
+server                  tbbmalloc            1000000         195         465        1065      210.48        5188        5188
+server                  tcmalloc-default     1000000         180         249        2808      134.67        8132        8068
+compute                 fibmalloc            1000000         132         297         924      165.92       12104       11976
+compute                 rpmalloc             1000000          96         216         618      146.27        5148        5084
+compute                 mimalloc             1000000         165         783        1347      204.76       10848       10720
+compute                 jemalloc             1000000         276        2337       12288      409.50        8248        8120
+compute                 libumem              1000000         408        1155        1953      309.61        6804        6736
+compute                 glibc                1000000         405       10551       32784      691.29        6276        4560
+compute                 tbbmalloc            1000000         327        1140        4512      347.49        6320        6316
+compute                 tcmalloc-default     1000000         192        2889        5268      248.66        8404        8336
+extension               fibmalloc            1000000         102         330         795      133.49       19212       19084
+extension               rpmalloc             1000000          87         300         591      121.02        5524        5460
+extension               mimalloc             1000000          96         870        1071      143.47       14924       14796
+extension               jemalloc             1000000         894        9543       13533      775.92       10864        9980
+extension               libumem              1000000         204         696        1281      270.26        7320        7248
+extension               glibc                1000000         717       17130      287743     2629.42        5116        4452
+extension               tbbmalloc            1000000         264        2505        3333      214.42        7924        7920
+extension               tcmalloc-default     1000000         123        1272        4980      160.19        8760        8692
+remote                  fibmalloc            1000000         219         378        1074     1140.67        5344        5280
+remote                  rpmalloc             1000000         153         678        1029     1149.72        4844        4780
+remote                  mimalloc             1000000         177        2229        5148     1861.07        6704        5960
+remote                  jemalloc             1000000         144        2454        4410     1026.95        6332        6268
+remote                  libumem              1000000         246        1347        3645     1586.85        9100        9028
+remote                  glibc                1000000         483      381951    36175871    46172.71        4880        4816
+remote                  tbbmalloc            1000000         249        3171        7953     1734.80        5164        5160
+remote                  tcmalloc-default     1000000         216         720        1530     1710.48        8000        7932
+c-small                 fibmalloc            1000000         120         195         639      187.02        6132        6004
+c-small                 rpmalloc             1000000          84         162         585      130.43        4720        4656
+c-small                 mimalloc             1000000          84         270         672      124.56        6664        6536
+c-small                 jemalloc             1000000          84         252         975      109.09        5464        5336
+c-small                 libumem              1000000         177         255         708      176.87        6312        6244
+c-small                 glibc                1000000          84         213         591      115.64        4548        4420
+c-small                 tbbmalloc            1000000         174         357         840      192.44        4904        4904
+c-small                 tcmalloc-default     1000000         180         243         690      191.18        7884        7816
+posix4k                 fibmalloc            1000000         120         156         600      135.86        5696        5568
+posix4k                 rpmalloc             1000000         132         156         612      143.70        4536        4472
+posix4k                 mimalloc             1000000         246         318         744      265.08        6712        6584
+posix4k                 jemalloc             1000000         117         360         600      161.34        5320        5188
+posix4k                 libumem              1000000         630        1011        1359      549.75        6180        6108
+posix4k                 glibc                1000000         315         375         822      252.16        4472        4344
+posix4k                 tbbmalloc            1000000         270         333         780      267.62        4772        4768
+posix4k                 tcmalloc-default     1000000         204         276        5532      202.47        7688        7620
+
+[worker startup and warmup]
+op                      impl                       N  boot ticks  boot faults     warm ns  warm faults
+------------------------------------------------------------------------------------------------------
+tiny16                  fibmalloc               8192      578391           69      232044            2
+tiny32                  fibmalloc               8192      545589           69      226022            2
+tiny64                  fibmalloc               8192      589329           69      227663            2
+tiny128                 fibmalloc               8192      562104           69      235120            2
+tiny256                 fibmalloc               8192      567111           69      232178            2
+tiny512                 fibmalloc               8192      532989           69      228762            2
+small-churn             fibmalloc               8192      574296           69      538001          102
+medium                  fibmalloc               8192      548580           69     1271015          566
+page4k                  fibmalloc               8192      575319           69      238177            2
+page8k                  fibmalloc               8192      600051           69      237094            2
+page16k                 fibmalloc               8192      559461           69      372478           71
+page32k                 fibmalloc               8192      553542           69      401746          102
+page64k                 fibmalloc               8192      561369           69      611630          203
+aligned4k               fibmalloc               8192      550074           69      329215            2
+aligned64k              fibmalloc               8192      567804           69      671882          203
+frame                   fibmalloc               8192      556830           69      853235          394
+server                  fibmalloc               8192      565002           69     1121733          394
+compute                 fibmalloc               8192      615279           69     5901683         1587
+extension               fibmalloc               8192      580416           69    13450574         3622
+remote                  fibmalloc               8192      567459           69    27012139          117
+c-small                 fibmalloc               8192         732            0      526027          103
+posix4k                 fibmalloc               8192         798            0      373152           12
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS
+----------------------------------------------------------------------------------------------------
+tiny16                  rpmalloc                   7        1.00        0.86        0.84        1.05
+tiny16                  mimalloc                   7        0.78        0.56        0.76        0.71
+tiny16                  jemalloc                   7        0.89        0.55        0.86        0.89
+tiny16                  libumem                    7        0.44        0.38        0.59        0.77
+tiny16                  glibc                      7        0.93        1.02        0.93        1.08
+tiny16                  tbbmalloc                  7        0.43        0.39        0.63        1.00
+tiny16                  tcmalloc-default           7        0.42        0.34        0.49        0.62
+tiny32                  rpmalloc                   7        0.96        0.95        1.07        1.04
+tiny32                  mimalloc                   7        0.78        0.75        0.91        0.70
+tiny32                  jemalloc                   7        0.89        0.79        1.05        0.89
+tiny32                  libumem                    7        0.45        0.85        0.83        0.76
+tiny32                  glibc                      7        0.93        1.92        1.03        1.07
+tiny32                  tbbmalloc                  7        0.44        0.67        0.63        0.99
+tiny32                  tcmalloc-default           7        0.42        0.65        0.63        0.62
+tiny64                  rpmalloc                   7        1.00        0.84        0.85        1.04
+tiny64                  mimalloc                   7        0.78        0.49        0.71        0.70
+tiny64                  jemalloc                   7        0.93        0.26        0.87        0.89
+tiny64                  libumem                    7        0.45        0.37        0.52        0.77
+tiny64                  glibc                      7        0.93        1.00        0.85        1.08
+tiny64                  tbbmalloc                  7        0.47        0.37        0.52        1.00
+tiny64                  tcmalloc-default           7        0.42        0.30        0.49        0.62
+tiny128                 rpmalloc                   7        1.00        0.81        0.96        1.05
+tiny128                 mimalloc                   7        0.74        0.44        0.79        0.75
+tiny128                 jemalloc                   7        0.92        0.41        0.77        0.89
+tiny128                 libumem                    7        0.45        0.36        0.68        0.77
+tiny128                 glibc                      7        0.93        0.83        0.95        1.07
+tiny128                 tbbmalloc                  7        0.43        0.36        0.65        0.99
+tiny128                 tcmalloc-default           7        0.42        0.44        0.49        0.62
+tiny256                 rpmalloc                   7        0.96        0.75        1.07        1.05
+tiny256                 mimalloc                   7        0.73        0.46        0.88        0.75
+tiny256                 jemalloc                   7        0.89        0.48        1.08        0.89
+tiny256                 libumem                    7        0.44        0.38        0.70        0.77
+tiny256                 glibc                      7        0.93        0.98        1.51        1.07
+tiny256                 tbbmalloc                  7        0.42        0.37        0.84        0.99
+tiny256                 tcmalloc-default           7        0.41        0.37        0.62        0.61
+tiny512                 rpmalloc                   7        0.96        0.62        1.04        1.04
+tiny512                 mimalloc                   7        0.74        0.39        0.71        0.74
+tiny512                 jemalloc                   7        0.93        0.41        0.81        0.88
+tiny512                 libumem                    7        0.45        0.35        0.44        0.77
+tiny512                 glibc                      7        0.96        1.05        0.77        1.07
+tiny512                 tbbmalloc                  7        0.43        0.40        0.46        1.00
+tiny512                 tcmalloc-default           7        0.42        0.26        0.48        0.62
+small-churn             rpmalloc                   7        1.39        1.07        1.31        1.13
+small-churn             mimalloc                   7        1.39        0.94        1.27        0.80
+small-churn             jemalloc                   7        1.38        0.63        1.33        0.98
+small-churn             libumem                    7        0.65        0.87        0.95        0.84
+small-churn             glibc                      7        1.39        1.07        1.28        1.18
+small-churn             tbbmalloc                  7        0.67        0.74        0.99        1.09
+small-churn             tcmalloc-default           7        0.64        0.89        0.75        0.68
+medium                  rpmalloc                   7        1.29        0.92        1.15        1.37
+medium                  mimalloc                   7        0.95        0.50        0.95        1.06
+medium                  jemalloc                   7        1.38        0.82        1.06        1.22
+medium                  libumem                    7        0.56        0.76        0.89        1.07
+medium                  glibc                      7        0.36        0.49        0.51        1.48
+medium                  tbbmalloc                  7        0.50        0.59        0.83        1.38
+medium                  tcmalloc-default           7        0.65        0.12        0.77        0.86
+page4k                  rpmalloc                   7        0.80        0.94        0.79        1.04
+page4k                  mimalloc                   7        0.51        0.24        0.68        0.72
+page4k                  jemalloc                   7        0.89        0.44        0.81        0.88
+page4k                  libumem                    7        0.43        0.33        0.63        0.77
+page4k                  glibc                      7        0.46        0.50        0.62        1.06
+page4k                  tbbmalloc                  7        0.43        0.35        0.64        0.98
+page4k                  tcmalloc-default           7        0.41        0.03        0.52        0.61
+page8k                  rpmalloc                   7        0.81        0.98        0.95        1.04
+page8k                  mimalloc                   7        0.51        0.55        0.76        0.70
+page8k                  jemalloc                   7        0.64        0.78        0.86        0.88
+page8k                  libumem                    7        0.08        0.14        0.18        0.76
+page8k                  glibc                      7        0.48        0.87        0.87        1.06
+page8k                  tbbmalloc                  7        0.31        0.50        0.57        0.99
+page8k                  tcmalloc-default           7        0.42        0.06        0.60        0.61
+page16k                 rpmalloc                   7        0.83        0.92        0.88        1.10
+page16k                 mimalloc                   7        0.51        0.39        0.67        0.74
+page16k                 jemalloc                   7        0.38        0.24        0.49        0.93
+page16k                 libumem                    7        0.08        0.08        0.16        0.80
+page16k                 glibc                      7        0.47        0.40        0.67        1.11
+page16k                 tbbmalloc                  7        0.31        0.25        0.49        1.05
+page16k                 tcmalloc-default           7        0.41        0.04        0.49        0.65
+page32k                 rpmalloc                   7        0.80        0.97        1.06        1.12
+page32k                 mimalloc                   7        0.51        0.36        0.74        0.76
+page32k                 jemalloc                   7        0.28        0.30        0.41        0.96
+page32k                 libumem                    7        0.08        0.10        0.16        0.83
+page32k                 glibc                      7        0.45        0.36        0.76        1.15
+page32k                 tbbmalloc                  7        0.30        0.31        0.46        1.07
+page32k                 tcmalloc-default           7        0.41        0.05        0.49        0.67
+page64k                 rpmalloc                   7        0.81        0.59        0.84        1.22
+page64k                 mimalloc                   7        0.51        0.62        0.61        0.82
+page64k                 jemalloc                   7        0.04        0.01        0.07        1.02
+page64k                 libumem                    7        0.08        0.10        0.14        0.89
+page64k                 glibc                      7        0.44        0.51        0.50        1.24
+page64k                 tbbmalloc                  7        0.30        0.45        0.36        1.16
+page64k                 tcmalloc-default           7        0.40        0.06        0.35        0.72
+aligned4k               rpmalloc                   7        0.82        0.99        0.95        1.05
+aligned4k               mimalloc                   7        0.44        0.79        0.64        0.70
+aligned4k               jemalloc                   7        0.95        0.96        0.95        0.89
+aligned4k               libumem                    7        0.17        0.34        0.32        0.77
+aligned4k               glibc                      7        0.36        0.73        0.50        1.06
+aligned4k               tbbmalloc                  7        0.40        0.76        0.52        0.99
+aligned4k               tcmalloc-default           7        0.54        0.10        0.66        0.61
+aligned64k              rpmalloc                   7        0.66        0.58        0.73        1.21
+aligned64k              mimalloc                   7        0.44        0.34        0.52        0.82
+aligned64k              jemalloc                   7        0.05        0.01        0.09        1.02
+aligned64k              libumem                    7        0.15        0.16        0.28        0.89
+aligned64k              glibc                      7        0.36        0.29        0.49        1.23
+aligned64k              tbbmalloc                  7        0.47        0.31        0.62        1.16
+aligned64k              tcmalloc-default           7        0.07        0.01        0.12        0.72
+frame                   rpmalloc                   7        1.33        1.28        1.31        1.35
+frame                   mimalloc                   7        1.27        0.96        1.15        1.03
+frame                   jemalloc                   7        1.23        0.46        1.61        1.15
+frame                   libumem                    7        0.78        0.89        0.88        1.01
+frame                   glibc                      7        1.22        0.62        1.12        1.42
+frame                   tbbmalloc                  7        0.74        0.90        0.88        1.30
+frame                   tcmalloc-default           7        0.80        0.96        0.81        0.81
+server                  rpmalloc                   7        1.39        0.97        1.31        1.28
+server                  mimalloc                   7        1.47        0.54        1.26        0.99
+server                  jemalloc                   7        1.52        0.18        1.36        1.16
+server                  libumem                    7        0.73        0.90        1.03        1.01
+server                  glibc                      7        1.38        0.83        1.31        1.35
+server                  tbbmalloc                  7        0.67        0.66        0.88        1.28
+server                  tcmalloc-default           7        0.72        0.26        0.97        0.81
+compute                 rpmalloc                   7        1.34        1.50        1.06        2.35
+compute                 mimalloc                   7        0.80        0.61        0.76        1.12
+compute                 jemalloc                   7        0.47        0.07        0.33        1.46
+compute                 libumem                    7        0.32        0.48        0.47        1.78
+compute                 glibc                      7        0.33        0.03        0.28        1.93
+compute                 tbbmalloc                  7        0.40        0.20        0.46        1.90
+compute                 tcmalloc-default           7        0.69        0.17        0.68        1.44
+extension               rpmalloc                   7        1.21        1.33        1.10        3.48
+extension               mimalloc                   7        1.09        0.70        0.82        1.29
+extension               jemalloc                   7        0.11        0.05        0.14        1.77
+extension               libumem                    7        0.50        0.60        0.66        2.63
+extension               glibc                      7        0.14        0.00        0.05        3.76
+extension               tbbmalloc                  7        0.39        0.23        0.52        2.43
+extension               tcmalloc-default           7        0.83        0.16        0.72        2.19
+remote                  rpmalloc                   7        1.45        1.09        1.15        1.10
+remote                  mimalloc                   7        1.25        0.21        0.87        0.80
+remote                  jemalloc                   7        1.53        0.24        1.01        0.84
+remote                  libumem                    7        0.89        0.28        0.87        0.59
+remote                  glibc                      7        0.45        0.00        0.05        1.10
+remote                  tbbmalloc                  7        0.88        0.14        0.95        1.03
+remote                  tcmalloc-default           7        1.00        0.76        0.84        0.67
+c-small                 rpmalloc                   7        1.43        1.06        1.14        1.30
+c-small                 mimalloc                   7        1.43        0.95        1.19        0.92
+c-small                 jemalloc                   7        1.43        0.69        1.75        1.12
+c-small                 libumem                    7        0.68        0.89        0.86        0.97
+c-small                 glibc                      7        1.43        1.06        1.43        1.35
+c-small                 tbbmalloc                  7        0.69        0.74        0.86        1.25
+c-small                 tcmalloc-default           7        0.67        0.92        0.98        0.78
+posix4k                 rpmalloc                   7        0.93        0.98        0.98        1.26
+posix4k                 mimalloc                   7        0.49        0.79        0.60        0.85
+posix4k                 jemalloc                   7        1.03        1.00        0.87        1.07
+posix4k                 libumem                    7        0.19        0.42        0.23        0.92
+posix4k                 glibc                      7        0.39        0.75        0.48        1.27
+posix4k                 tbbmalloc                  7        0.44        0.77        0.48        1.19
+posix4k                 tcmalloc-default           7        0.59        0.11        0.57        0.74
+
+=== done ===

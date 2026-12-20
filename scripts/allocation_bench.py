@@ -122,6 +122,15 @@ def capture(driver, profile, mode, case, cpu, budget, timeout):
     return data
 
 
+def per_roundtrip(row, event):
+    enabled, running = row["enabled_ns"], row["running_ns"]
+    if row["perf_errno"] or not enabled or running < 0.99 * enabled:
+        return None
+    if not row.get(event):
+        return None
+    return row[event] * enabled / (running * row["samples"])
+
+
 def check_live_set(runs, request, budget):
     count = min(32768, max(4, budget // request & ~3))
     spread = runs["fragmented"]["memory"]
@@ -332,17 +341,17 @@ def allocations(suite):
                         w["roundtrip"]["elapsed_ns"] / w["roundtrip"]["samples"]
                         for w in warm
                     )
-                    cycles = [
-                        m["core_cycles"]
-                        * m["enabled_ns"]
-                        / (m["running_ns"] * m["samples"])
-                        for w in warm
-                        if not (m := w["roundtrip"])["perf_errno"]
-                        and m["running_ns"]
-                        and m["running_ns"] >= 0.99 * m["enabled_ns"]
-                        and m["core_cycles"] > 0
-                    ]
-                    metrics["cyc/op"] = median(cycles) if cycles else None
+                    for event, column in (
+                        ("core_cycles", "cyc/op"),
+                        ("instructions", "inst/op"),
+                    ):
+                        counters = [
+                            value
+                            for w in warm
+                            if (value := per_roundtrip(w["roundtrip"], event))
+                            is not None
+                        ]
+                        metrics[column] = median(counters) if counters else None
                 yield suite.record(
                     "allocations",
                     "warm " + label + ", N in bytes",
