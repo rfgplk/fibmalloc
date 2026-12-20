@@ -309,12 +309,19 @@ __for_each_live_arena(Fn &&fn) noexcept
   for ( __arena_node *nd = __overflow_head.get(micron::memory_order_acquire); nd != nullptr; nd = nd->next ) fn(nd->arena);
 }
 
+[[nodiscard]] inline bool
+warmup() noexcept
+{
+  auto *a = __current_arena();
+  return a && a->boot();
+}
+
 // keep the boot hook for older startup files
 // other callers get an arena on first use
 extern "C" [[gnu::used, gnu::retain]] inline void
 __boot_abcmalloc(void) noexcept
 {
-  if ( auto *a = __current_arena() ) (void)a->boot();
+  (void)warmup();
 }
 
 };      // namespace abc

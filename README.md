@@ -238,7 +238,9 @@ On a guarded x86-64 window, the live flags occupy 65,408 bytes of side metadata.
 
 ###### Provisioning a worker
 
-Call `abc::__boot_abcmalloc()` on each worker during engine startup. With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough ordinary windows to cover the configured byte count. The byte count measures mapped capacity. Fibonacci rounding and partially occupied runs affect the live payload that fits in it. On 64-bit targets a full window spans 2 MiB, including its configured guard. The 32-bit window spans 64 KiB. Known class demand can be supplied as counts indexed by granted bytes divided by 32. For example, the following configuration provisions a 16 MiB working set and prepares slots for 1,536 simultaneous 32-byte objects and 512 simultaneous 64-byte objects per worker.
+Call `abc::warmup()` on the worker to check readiness before accepting work. It returns `true` once the configured windows and class demand are ready. If claiming an arena or preparing a window fails, it returns `false`. Retry on the same thread once resources are available. Calling it again after success reuses the provisioned arena. The existing `__boot_abcmalloc()` hook performs the same setup and discards the result.
+
+With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough ordinary windows to cover the configured byte count. The byte count measures mapped capacity. Fibonacci rounding and partially occupied runs affect the live payload that fits in it. On 64-bit targets a full window spans 2 MiB, including its configured guard. The 32-bit window spans 64 KiB. Known class demand can be supplied as counts indexed by granted bytes divided by 32. For example, the following configuration provisions a 16 MiB working set and prepares slots for 1,536 simultaneous 32-byte objects and 512 simultaneous 64-byte objects per worker.
 
 ```cpp
 #define FIBMALLOC_WORKERS 8
@@ -311,6 +313,7 @@ byte *mark_at(byte *ptr, usize size);
 byte *unmark_at(byte *ptr, usize size);
 
 // worker startup
+[[nodiscard]] bool warmup() noexcept;
 extern "C" void __boot_abcmalloc() noexcept;
 
 } // namespace abc

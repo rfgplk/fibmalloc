@@ -165,6 +165,7 @@ for name, defs in [
     ("spare", []),
     ("spare", ["-DMICRON_ABC_VA_RESERVE_SIZE=2097152U"]),
     ("worker_failure", ["-DFIBMALLOC_WORKERS=1"]),
+    ("worker_failure", ["-DFIBMALLOC_WORKERS=1", "-DFIBMALLOC_BYTES_PER_WORKER=16777216U"]),
     (
         "workers",
         [
