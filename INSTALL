@@ -1,4 +1,4 @@
-Fibmalloc requires Linux, a C++23 compiler, Python 3.12 or newer, Git
+Fibmalloc requires Linux, a C++23 compiler (GCC or Clang, non-standard compilers likely won't work with micron), Python 3.12 or newer, Git
 and binutils. Run these commands from the repository root.
 
     python3 scripts/standalone.py

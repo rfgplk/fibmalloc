@@ -65,7 +65,7 @@ For a C++ project, include `<fibmalloc.hpp>` and call `abc::alloc` and `abc::dea
 
 ###### 1. Get the source
 
-On Linux, install a C++23 compiler, GNU binutils, Python 3.12 or newer and Git. The examples use GCC. Install Ninja if you want to run the test targets.
+On Linux, install a C++23 compiler (GCC and Clang are the only two supported compilers), GNU binutils, Python 3.12 or newer and Git. The examples use GCC. Install Ninja if you want to run the test targets.
 
 Clone via HTTPS
 
@@ -224,6 +224,54 @@ Each worker serves ordinary allocations from its own windows. A compile-time Fib
 
 The ordinary allocation limit depends on the target and configuration.
 
+##### Benchmarks
+
+[Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
+
+```sh
+python3 scripts/run_benches.py --list
+python3 scripts/run_vs.py --list
+
+scripts/guarded.sh python3 scripts/run_benches.py --quick
+scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
+scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
+scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
+scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
+```
+
+With no names, the runners cover the regular groups below. Use `--quick` to try the workflow with 2,000 warm samples, one repeat, one allocation block and a 1 MiB burst budget. Use full runs on a quiet machine for timing comparisons. The guard serializes runs, limits CPU and memory and can return 75 if the host is busy.
+
+| Group | Measurements |
+| --- | --- |
+| `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
+| `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
+| `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
+| `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
+| `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
+
+###### Comparison providers
+
+The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another directory with the same checkout names. The runner exports each selected Git HEAD to `bin/external/` and builds there. It leaves local edits in those repositories alone. To prepare the libraries ahead of a run, use `scripts/guarded.sh python3 scripts/build_vs.py` with optional allocator names.
+
+| `--allocator` | Source or dependency |
+| --- | --- |
+| `abc` | Pinned abcmalloc from `../abcmalloc` or GitHub |
+| `jemalloc` | Local jemalloc, Autoconf and Make |
+| `mimalloc`, `snmalloc` | Local checkouts, CMake and Ninja |
+| `rpmalloc` | Local rpmalloc and a C compiler |
+| `tcmalloc` | Local Google TCMalloc, CMake 3.24+, Ninja and pinned Abseil. Set `ABSEIL_SOURCE_DIR` to an unpacked Abseil tree for offline builds. |
+| `libumem` | Local libumem malloc interposer, Autoconf and Make. Missing Automake and Libtool are downloaded from GNU, checksum-verified and built under `bin/external/tools`. |
+| `glibc`, `gperftools`, `tbbmalloc` | System libc, gperftools TCMalloc and the oneTBB malloc proxy |
+
+Repeat `--allocator` to restrict the comparison. For custom warm workload builds, pass `--exe NAME PATH` once per extra `fib_workloads` binary. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
+
+Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/default.json` or `logs/vs/provisioned.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The chart generator requires NumPy and Matplotlib.
+
+```sh
+python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
+```
+
+
 ###### Allocation and lifetime
 
 Each of the 25 small-object classes can cache up to 48 released slots per worker by default. A worker can immediately regrant its last small slot if it holds the requested class, or if its capacity is between the request and 1.5 times the request plus 31 bytes. The same cache can hold the last whole grant for another request of the same Fibonacci rank. The worker caches the request interval and the address of the live byte for an eligible grant. For a slot taken from a magazine it defers filling that entry until the slot comes back. Trimmed windows and temporal allocations use run accounting. A cached grant has a clear live byte until the worker reissues it. Guards, liveness flags, mapping metadata and remote-free state live outside the returned grant.
@@ -341,64 +389,6 @@ Pass a power-of-two alignment to the aligned allocation functions. `abc::aligned
 The weak C exports are `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign`, `memalign`, `valloc` and `pvalloc`. C callers release the returned pointers with `free`, including those from the aligned variants.
 
 Hosted C allocation failures set `errno` to `ENOMEM`. Invalid alignments for `aligned_alloc` and `memalign` set `EINVAL`. `posix_memalign` returns the error number directly. Successful zero-size calls to `malloc`, `calloc` and `realloc(NULL, 0)` return distinct pointers that can be freed. For a live pointer, `realloc(p, 0)` frees it and returns null. The explicit `abc::alloc(0)` and `abc::calloc` with a zero argument still return null.
-
-##### Benchmarks
-
-The new cache lowered median latency on **19 of 22 warm workloads** against `7d4e4a6`. Remote free tied. Server and compute were slower. Fibmalloc led abcmalloc on 22 traces, Google TCMalloc with per-CPU caching on 15, gperftools on 13 and snmalloc on 7.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/workloads.github.png">
-  <img alt="Number of warm traces where fibmalloc had lower median latency, p99.9 latency, elapsed time or peak RSS than ten competing allocators and the previous build" src="benches/charts/workloads.light.png">
-</picture>
-
-Each bar counts traces where the median of seven paired ratios was below 1. Each process took 1,000,000 samples. The two Google rows show per-CPU caching active and the system default with it inactive. Gperftools is a separate implementation. Shared-host scheduling affected elapsed time and high percentiles. The [interactive comparison](benches/results/unaligned/comparison.html) opens locally and shows the individual rounds. See the [per-size graphs](#benchmark-results) and [full report](benches/results/unaligned/README.md) for hardware counters, worker startup and cold growth.
-
-[Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
-
-```sh
-python3 scripts/run_benches.py --list
-python3 scripts/run_vs.py --list
-
-scripts/guarded.sh python3 scripts/run_benches.py --quick
-scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
-scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
-scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
-scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
-```
-
-With no names, the runners cover the regular groups below. Use `--quick` to try the workflow with 2,000 warm samples, one repeat, one allocation block and a 1 MiB burst budget. Use full runs on a quiet machine for timing comparisons. The guard serializes runs, limits CPU and memory and can return 75 if the host is busy.
-
-| Group | Measurements |
-| --- | --- |
-| `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
-| `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
-| `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
-| `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
-| `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
-
-Tables follow micron's maps benchmarks. Each section starts with `op`, `impl` and `N`. Use `--json` for one JSON object per line, `--output PATH` for either format, or `--save NAME` for a JSON array and matching human-readable `.bbench` file in `benches/results/` from the same measurements. Progress goes to stderr. Binaries live in `bin/benches/` and `bin/vs/`. Use `--no-build` after a runner build to reuse them. Set `--cpu` and `--other-cpu` to override automatic pinning. The second CPU handles remote frees.
-
-###### Comparison providers
-
-The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another directory with the same checkout names. The runner exports each selected Git HEAD to `bin/external/` and builds there. It leaves local edits in those repositories alone. To prepare the libraries ahead of a run, use `scripts/guarded.sh python3 scripts/build_vs.py` with optional allocator names.
-
-| `--allocator` | Source or dependency |
-| --- | --- |
-| `abc` | Pinned abcmalloc from `../abcmalloc` or GitHub |
-| `jemalloc` | Local jemalloc, Autoconf and Make |
-| `mimalloc`, `snmalloc` | Local checkouts, CMake and Ninja |
-| `rpmalloc` | Local rpmalloc and a C compiler |
-| `tcmalloc` | Local Google TCMalloc, CMake 3.24+, Ninja and pinned Abseil. Set `ABSEIL_SOURCE_DIR` to an unpacked Abseil tree for offline builds. |
-| `libumem` | Local libumem malloc interposer, Autoconf and Make. Missing Automake and Libtool are downloaded from GNU, checksum-verified and built under `bin/external/tools`. |
-| `glibc`, `gperftools`, `tbbmalloc` | System libc, gperftools TCMalloc and the oneTBB malloc proxy |
-
-Repeat `--allocator` to restrict the comparison. For custom warm workload builds, pass `--exe NAME PATH` once per extra `fib_workloads` binary. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
-
-Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/default.json` or `logs/vs/provisioned.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The chart generator requires NumPy and Matplotlib.
-
-```sh
-python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
-```
 
 ###### Optional Duck builds
 
