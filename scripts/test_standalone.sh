@@ -12,6 +12,10 @@ for mode in -DABCMALLOC_DISABLE -UABCMALLOC_DISABLE; do
 done
 
 # check the actual provider since libc can satisfy missing allocation symbols
+if readelf -rW "$prefix/lib/lib$name.so" | grep -Eq 'TLSDESC|DTP(MOD|OFF|REL)|__tls_get_addr|__tls_get_offset'; then
+  echo "dynamic TLS in malloc replacement" >&2
+  exit 1
+fi
 symbols=$(nm -D --defined-only "$prefix/lib/lib$name.so")
 for fn in malloc calloc realloc free aligned_alloc posix_memalign memalign valloc pvalloc __boot_abcmalloc; do
   printf '%s\n' "$symbols" | grep -q " W $fn$" || { echo "missing weak symbol $fn" >&2; exit 1; }

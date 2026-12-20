@@ -28,6 +28,43 @@
 
 #if !defined(ABCMALLOC_DISABLE) && !defined(__micron_sanitizer_owns_heap)
 
+#if !defined(__micron_freestanding)
+// micron's errno macro may refer to a different TLS slot from the C caller's
+extern "C" int *__errno_location(void) noexcept;
+#endif
+
+namespace abc
+{
+[[gnu::always_inline]] inline void *
+__c_result(void *p, int error = micron::error::out_of_memory) noexcept
+{
+#if !defined(__micron_freestanding)
+  if ( !p ) [[unlikely]]
+    *__errno_location() = error;
+#else
+  (void)error;
+#endif
+  return p;
+}
+
+inline constexpr usize
+__c_size(usize n) noexcept
+{
+#if !defined(__micron_freestanding)
+  if ( !n ) return 1;
+#endif
+  return n;
+}
+
+inline void *
+__c_aligned(usize alignment, usize size) noexcept
+{
+  if ( !alignment || (alignment & (alignment - 1)) ) [[unlikely]]
+    return __c_result(nullptr, micron::error::invalid_arg);
+  return __c_result(aligned_balloc(alignment, __c_size(size)).ptr);
+}
+}      // namespace abc
+
 // keep noexcept in sync with the libc declarations
 // weak definitions let all translation units share the same entry points
 #define __MICRON_C_ALLOC_INTERPOSE __attribute__((weak, used, retain))
@@ -35,19 +72,20 @@
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
 malloc(usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::alloc(size));
+  return abc::__c_result(abc::alloc(abc::__c_size(size)));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 calloc(usize num, usize size) noexcept
 {
-  return abc::calloc(num, size);
+  if ( !num || !size ) return abc::__c_result(abc::alloc(abc::__c_size(0)));
+  return abc::__c_result(abc::calloc(num, size));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 realloc(void *ptr, usize size) noexcept
 {
-  if ( !ptr ) return reinterpret_cast<void *>(abc::alloc(size));
+  if ( !ptr ) return abc::__c_result(abc::alloc(abc::__c_size(size)));
   if ( size == 0 ) {
     abc::free(ptr);
     return nullptr;
@@ -63,7 +101,7 @@ realloc(void *ptr, usize size) noexcept
 
   byte *new_block = abc::alloc(size);
   if ( !new_block ) [[unlikely]]
-    return nullptr;      // the old grant is still live
+    return abc::__c_result(nullptr);      // the old grant is still live
 
   const usize copy_size = old_size < size ? old_size : size;
   if ( copy_size != 0 ) micron::memcpy(new_block, old, copy_size);
@@ -86,7 +124,7 @@ free(void *ptr) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 aligned_alloc(usize alignment, usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  return abc::__c_aligned(alignment, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
@@ -108,20 +146,21 @@ posix_memalign(void **out, usize alignment, usize size) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 memalign(usize alignment, usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  return abc::__c_aligned(alignment, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 valloc(usize size) noexcept
 {
-  return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, size).ptr);
+  return abc::__c_aligned(abc::__system_pagesize, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 pvalloc(usize size) noexcept
 {
-  const usize rounded = (size + abc::__system_pagesize - 1) & ~(abc::__system_pagesize - 1);
-  return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, rounded).ptr);
+  constexpr usize mask = abc::__system_pagesize - 1;
+  if ( size > ~usize{} - mask ) return abc::__c_result(nullptr);
+  return abc::__c_aligned(abc::__system_pagesize, (abc::__c_size(size) + mask) & ~mask);
 }
 
 #undef __MICRON_C_ALLOC_INTERPOSE

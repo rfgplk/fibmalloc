@@ -67,6 +67,7 @@ for profile, backend, policies in [
             *flags,
             *policies,
             "-fPIC",
+            "-ftls-model=initial-exec",
             "-c",
             ROOT / ("tests/smoke/abi/" + name + ".cpp"),
             "-o",

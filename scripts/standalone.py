@@ -77,7 +77,8 @@ def libraries(stage):
     subprocess.run(
         [
             *cxx, "-std=c++23", "-O2", "-I", stage / "include", *flags,
-            "-pthread", "-fPIC", "-fno-builtin", "-x", "c++", "-c", "-", "-o", obj,
+            "-pthread", "-fPIC", "-ftls-model=initial-exec", "-fno-builtin",
+            "-x", "c++", "-c", "-", "-o", obj,
         ],
         input=source,
         text=True,
