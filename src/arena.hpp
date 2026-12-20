@@ -103,7 +103,7 @@ private:
                                       && !__default_zero_on_free && !__default_poison_on_free && !__default_full_on_free
                                       && !__default_sanitize && !__default_oom_enable;
   static constexpr usize window_limit = initial_windows + 8 + (hot_enabled ? retain_budget / (__fib_units * __fib_unit) : 0);
-  __mpsc_free_queue<64> inbox{};
+  __mpsc_free_queue<__fib_inbox_size> inbox{};
   micron::atomic_token<usize> pending{ 0 };
   micron::atomic_flag overflow_lock{};
   __fib_deferred *overflow_head{}, *overflow_tail{};

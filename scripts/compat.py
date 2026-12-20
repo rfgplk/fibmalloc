@@ -33,6 +33,7 @@ worker_policies = [
     "-DFIBMALLOC_SUBTREE_RECLAIM=1",
     "-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u",
     "-DFIBMALLOC_RUN_HINT_COUNT=1024u",
+    "-DFIBMALLOC_INBOX_SIZE=1024u",
 ]
 run(
     "gcc",
@@ -139,6 +140,8 @@ for name, defs in [
     ("reuse", ["-DFIBMALLOC_RUN_HINT_COUNT=1"]),
     ("reuse", worker_policies),
     ("remote_poll", []),
+    ("remote_poll", ["-DFIBMALLOC_INBOX_SIZE=1024u"]),
+    ("remote_poll", ["-DFIBMALLOC_INBOX_SIZE=2u"]),
     ("queue", []),
     ("legacy", ["-DFIBMALLOC_LEGACY_SHEETS"]),
     ("temporal", ["-DFIBMALLOC_WORKERS=1"]),

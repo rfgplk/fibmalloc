@@ -62,6 +62,11 @@ inline constexpr usize __fib_guard = FIBMALLOC_GUARD_PAGES ? __system_pagesize :
 #ifndef FIBMALLOC_RUN_HINT_COUNT
 #define FIBMALLOC_RUN_HINT_COUNT 256u
 #endif
+#ifndef FIBMALLOC_INBOX_SIZE
+#define FIBMALLOC_INBOX_SIZE 64u
+#endif
+static_assert(FIBMALLOC_INBOX_SIZE >= 2 && !(FIBMALLOC_INBOX_SIZE & (FIBMALLOC_INBOX_SIZE - 1)),
+              "FIBMALLOC_INBOX_SIZE must be a power of two of at least two entries");
 static_assert(FIBMALLOC_RETAIN_BYTES_PER_WORKER >= 0 && FIBMALLOC_RETAIN_BYTES_PER_WORKER <= ~usize{});
 static_assert(FIBMALLOC_RUN_BATCH == 0 || FIBMALLOC_RUN_BATCH == 1);
 static_assert(FIBMALLOC_SUBTREE_RECLAIM == 0 || FIBMALLOC_SUBTREE_RECLAIM == 1);
@@ -81,6 +86,7 @@ static_assert(__max_arenas >= 1, "abcmalloc: MICRON_ABC_MAX_ARENAS must be at le
 inline constexpr usize __fib_bytes_per_worker = FIBMALLOC_BYTES_PER_WORKER;
 inline constexpr usize __fib_retain_bytes = FIBMALLOC_RETAIN_BYTES_PER_WORKER;
 inline constexpr unsigned __fib_hint_count = FIBMALLOC_RUN_HINT_COUNT;
+inline constexpr usize __fib_inbox_size = FIBMALLOC_INBOX_SIZE;
 inline constexpr bool __fib_run_batch = FIBMALLOC_RUN_BATCH;
 inline constexpr bool __fib_subtree_reclaim = FIBMALLOC_SUBTREE_RECLAIM;
 inline constexpr usize __fib_classes = 129;
