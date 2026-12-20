@@ -56,6 +56,12 @@ __c_size(usize n) noexcept
   return n;
 }
 
+[[gnu::cold, gnu::noinline]] inline void *
+__c_empty() noexcept
+{
+  return __c_result(abc::alloc(__c_size(0)));
+}
+
 inline void *
 __c_aligned(usize alignment, usize size) noexcept
 {
@@ -72,13 +78,15 @@ __c_aligned(usize alignment, usize size) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
 malloc(usize size) noexcept
 {
-  return abc::__c_result(abc::alloc(abc::__c_size(size)));
+  if ( !size ) [[unlikely]]
+    return abc::__c_empty();
+  return abc::__c_result(abc::alloc(size));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 calloc(usize num, usize size) noexcept
 {
-  if ( !num || !size ) return abc::__c_result(abc::alloc(abc::__c_size(0)));
+  if ( !num || !size ) return abc::__c_empty();
   return abc::__c_result(abc::calloc(num, size));
 }
 
