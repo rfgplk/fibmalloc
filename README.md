@@ -234,9 +234,19 @@ On the ordinary cache-enabled path, an exhausted rank above eight pages can recl
 
 A remote free normally posts to the owner's inbox. When the inbox fills, producers share a per-arena spin lock to update bitmaps embedded in the run or dedicated mapping. Increasing the inbox size can absorb larger bursts while the owner waits. The owner processes at most 64 items per ordinary drain.
 
+At normal thread exit the owner drains pending frees before returning the shard to the pool. Releases posted after that drain can stay queued until another worker adopts the shard. Work on unrelated shards cannot drain them. When shrinking a pool, finish cross-thread releases before shutting down the owning workers if prompt reclamation matters.
+
 Once a worker reaches its retention limit, empty high-water windows are unpublished when their live objects leave them. An active owner can also keep one full prefaulted backing for its next window. Explicit relinquish returns the specified window’s backing immediately. Each build publishes a read-only version 2 `FIBI` descriptor in the `.micron.fibmalloc` ELF section. It describes the offsets needed to inspect byte-per-slot liveness, runs, windows and dedicated mappings. The companion `.micron.fibmalloc.roots` section holds the process addresses relocated by the loader.
 
 On a guarded x86-64 window, the live flags occupy 65,408 bytes of side metadata. Each grant changes one byte and leaves the neighboring slots independently readable. The public `abc::musage()` counter covers the mapped capacity of published windows and dedicated mappings. Process RSS also includes side metadata, pages touched while preparing the next window, and up to 2,093,056 bytes of unpublished spare backing per active owner on guarded x86-64.
+
+###### Dedicated mappings
+
+The default 64-bit build uses dedicated mappings above 256 KiB. Each arena can keep one freed mapping per power-of-two size bin, up to 128 MiB of capacity per entry. This cache survives worker exit and is independent of `FIBMALLOC_RETAIN_BYTES_PER_WORKER`. Freeing a second mapping in the same bin evicts the previous one. A workload that repeatedly fills several same-bin buffers can therefore pay mapping costs and first-write faults on every cycle. Keeping reusable buffers in the application can avoid that churn.
+
+On 64-bit builds, windows and dedicated mappings share a 256 GiB virtual address reservation. Slices round up to multiples of 2 MiB including the guard, so the reservation holds at most 131,072 single-slice allocations. On 32-bit builds the defaults are 1 GiB and 64 KiB. Set `MICRON_ABC_VA_RESERVE_SIZE` in bytes to a positive multiple of the slice size to change the reservation. Larger reservations also grow the lookup tables. When the reservation cannot supply a range, the allocator can map it separately and update the outside index under a process-wide lock.
+
+The writable part of a guarded slice and the inaccessible tail typically cost two Linux virtual memory areas. Check `/proc/self/maps` and `/proc/sys/vm/max_map_count` when sizing workloads with many live buffers. The kernel can refuse a mapping or protection change with `ENOMEM` even with physical memory available. Increasing the reservation does not raise this kernel limit.
 
 ###### Provisioning a worker
 
@@ -264,6 +274,8 @@ With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough
 | `FIBMALLOC_INBOX_SIZE` | `64` | Remote frees per worker before overflow. Use a power of two of at least 2. Each entry occupies a cache line. With 64-byte lines, `1024` adds 60 KiB per arena and initializes 960 extra entries on first use. |
 
 The retention budget rounds down to full windows and applies only to extra published capacity above the ordinary high-water threshold. The amd64 default permits twelve extra 2 MiB windows. Each guarded window has 511 usable 4 KiB pages. Provisioning, the single spare, metadata and the application's live working set have separate costs. An unconfigured amd64 worker still starts at 64 KiB. A sleeping worker keeps its cache. At normal worker exit the shard releases the spare and eligible extra backing. Queued or live grants, frozen windows, temporal or quarantined runs and explicitly provisioned classes retain their protections.
+
+On AArch64, workloads that repeatedly grow and shrink can test `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=25165824u` for the amd64 budget. Retaining those windows can reduce repeated prefaulting and raise resident memory across the worker pool. Compare first-write faults, latency and peak RSS at the expected worker count.
 
 The switches, hint count and byte limit are independent. To enable both algorithms and the wider hint table, compile with `-DFIBMALLOC_RUN_BATCH=1 -DFIBMALLOC_SUBTREE_RECLAIM=1 -DFIBMALLOC_RUN_HINT_COUNT=1024`. This uses the architecture's default retention budget. To select the tested 32 MiB configuration, also pass `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u`. Apply the same definitions to all translation units containing inline allocator code.
 
