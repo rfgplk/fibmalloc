@@ -529,10 +529,6 @@ The upstream `core/abcmalloc_leak` intentionally loops forever. The runner recor
 
 The test runners define `FIBMALLOC_LEGACY_SHEETS` for the upstream sheet, buddy and TLSF fixtures that instantiate those allocators directly.
 
-##### Commit messages
-
-Write one entry per line with a prefix, a space and a lowercase description. Use `+` for additions, `-` for removals, `*` for changes, `!` for fixes, `~` for refactors, `^` for performance work, `?` for tests, `=` for style, `@` for builds, `$` for CI and `%` for repository metadata. The `&` prefix accepts raw Git text. To enable the [commit checker](scripts/commit_msg.py) in a fresh checkout with the default Git hooks directory, run `ln -s ../../scripts/commit_msg.py .git/hooks/commit-msg`.
-
 ##### License
 
 Fibmalloc is distributed under the [MIT License](LICENSE). The installed micron headers retain their [Boost Software License](https://github.com/rfgplk/micron.cpp/blob/e9d603dae6c27f52ae223e9c85fdaf2657fd4b0f/LICENSE_1_0.txt).
