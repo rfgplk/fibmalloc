@@ -11,6 +11,10 @@ for mode in -DABCMALLOC_DISABLE -UABCMALLOC_DISABLE; do
   "$dest/explicit"
 done
 
+# run the same micron-only errno checks with the hosted C wrappers enabled
+"${CXX:-g++}" -std=c++23 -O2 -fno-builtin -DMICRON_ABCMALLOC_STD=1 -I"$prefix/include" tests/smoke/abi/freestanding.cpp -pthread -o "$dest/micron"
+"$dest/micron"
+
 # check the actual provider since libc can satisfy missing allocation symbols
 if readelf -rW "$prefix/lib/lib$name.so" | grep -Eq 'TLSDESC|DTP(MOD|OFF|REL)|__tls_get_addr|__tls_get_offset'; then
   echo "dynamic TLS in malloc replacement" >&2
