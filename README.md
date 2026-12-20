@@ -412,8 +412,6 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 ##### Benchmark results
 
-On 20 December 2026 we measured eight configurations at 18 request sizes and alignments, from 16 B through 16 MiB. The default worker starts with a 64 KiB window. The provisioned worker requests a 16 MiB budget and 32 slots per supported small class. All providers used `GLIBC_TUNABLES=glibc.pthread.rseq=0` so Google TCMalloc could activate its per-CPU caches. The system gperftools library runs separately.
-
 ###### Latency and cycles
 
 Each warm round trip allocates one object, writes its first byte and frees it. This broader sweep uses 100,000 samples per warm phase and a separate cycle-only run. The [main comparison](#comparison) counts cycles and instructions together over 1,000,000 round trips per process. The p99.9 column times allocation alone, including the fenced timestamp overhead. The two memory columns cover a separate cold fill holding 32 MiB of ordinary 4 KiB requests.
