@@ -142,6 +142,39 @@ for profile, backend, policies in [
         assert not {s[0] for s in symbols(obj)}.intersection(
             exports - {"__boot_abcmalloc"}
         )
+
+
+def doctor_off_code(name, *options):
+    exe = dest / name
+    run(
+        cxx,
+        *flags,
+        "-DABCMALLOC_DISABLE",
+        "-fPIC",
+        *options,
+        ROOT / "tests/snapshot/doctor_off.cpp",
+        "-pthread",
+        "-o",
+        exe,
+    )
+    run(exe)
+    names = subprocess.check_output(["nm", "-C", exe], text=True)
+    assert "abc::doctor::" not in names
+    assert not all(f"abc::__resize_chunk<{mode}>" in names for mode in ("true", "false")), (
+        "Doctor-off binary includes both resize specializations"
+    )
+    return subprocess.check_output(["readelf", "-x", ".text", exe])
+
+
+ordinary = doctor_off_code("doctor-off")
+rescue_only = doctor_off_code(
+    "doctor-off-options",
+    "-DABCMALLOC_DOCTOR_RESCUE",
+    "-DABCMALLOC_DOCTOR_RESCUE_CONSERVATIVE",
+    "-DMICRON_ABC_INSPECT_HISTORY",
+)
+assert ordinary == rescue_only, "rescue or history changed machine code without Doctor"
+
 rescue = [
     "-DABCMALLOC_DOCTOR_HELP",
     "-DABCMALLOC_DOCTOR_RESCUE",
@@ -264,6 +297,7 @@ checks = [
     "C allocations resolve to linked provider across translation units",
     "native ELF descriptor and allocator exclusivity",
     "ordinary binaries omit Doctor and extended inspection",
+    "ordinary resize calls share one implementation and ignore Doctor rescue and history flags",
     "owner-only Doctor repair, conservative rescue and quarantine",
     "trailing metadata guards, strict provenance and tier limits",
     "read-only ELF geometry in executable and shared library",

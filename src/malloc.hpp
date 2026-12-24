@@ -481,7 +481,7 @@ aligned_retire(micron::__chunk<byte> memory, usize alignment)
   aligned_retire(memory.ptr, alignment);
 }
 
-template<bool Chunk>
+template<bool MarkChunk>
 [[nodiscard]] inline micron::__chunk<byte>
 __resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
 {
@@ -495,7 +495,7 @@ __resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
   if constexpr ( __default_multithread_safe ) {
     if ( owner != __current_arena() ) {
       micron::__chunk<byte> next;
-      if constexpr ( __fib_doctor && !Chunk )
+      if constexpr ( __fib_doctor && !MarkChunk )
         next = { alloc(size), size };
       else
         next = balloc(size);
@@ -508,14 +508,15 @@ __resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
   }
   byte *ptr = owner->resize(old.ptr, size, preserve_bytes);
   if ( ptr == nullptr ) return { nullptr, 0 };
-  ABC_DOCTOR(if constexpr ( Chunk ) doctor::mark_chunk_alloc(ptr);)
+  ABC_DOCTOR(if constexpr ( MarkChunk ) doctor::mark_chunk_alloc(ptr);)
   return { ptr, owner->__size_of_alloc(micron::ptr_cast<addr_t *>(ptr)) };
 }
 
 [[nodiscard]] inline micron::__chunk<byte>
 resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
 {
-  return __resize_chunk<true>(old, size, preserve_bytes);
+  // Only Doctor distinguishes a full chunk from a byte request. Otherwise share realloc's specialization.
+  return __resize_chunk<__fib_doctor>(old, size, preserve_bytes);
 }
 
 [[nodiscard]] inline micron::__chunk<byte>
