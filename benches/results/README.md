@@ -2,25 +2,19 @@
 
 ## Threaded allocation on 24 December 2026
 
-[Remote frees and native micron threading](threads-remote.md) · [Hosted rounds](threads-remote.json) · [Hosted medians](threads-remote.bbench) · [Freestanding rounds](threads-native.json) · [Freestanding medians](threads-native.bbench)
+The [hosted comparison](../../README.md#comparison) covers two fibmalloc configurations and ten other allocators. The [latency and memory tables](../../README.md#multithreaded-allocation) cover workers freeing their own objects and exchanging batches of 256 pointers. The [freestanding comparison](../../README.md#freestanding-results) uses micron threads with fibmalloc and pinned abcmalloc.
 
-The new 512-pointer inbox holds two full handoff batches in the same space as the previous 64 full records. In the hosted 4 KiB exchange, paired worker CPU time fell by 32.6% and p99.9 latency fell by 32.4%. The tables separate default, provisioned and previous builds, pinned abcmalloc and nine other allocators.
+[Hosted rounds](threads-remote.json) · [Hosted medians](threads-remote.bbench) · [Freestanding rounds](threads-native.json) · [Freestanding medians](threads-native.bbench) · [Measurement protocol](threads-remote.md#measurement-protocol)
 
-### Previous 64-entry inbox at `291e3af`
-
-[All 12 configurations, two workers](threads-all.md) · [Raw rounds](threads-all.json) · [Medians and startup](threads-all.bbench)
-
-[Results, charts and reproduction](threads.md) · [Raw samples](threads.json) · [Summary tables](threads.bbench)
-
-This earlier run compared one worker, two independent workers and two workers trading batches of 256 pointers. On two workers, fibmalloc had lower paired median latency for every local trace than pinned abcmalloc. Cross-thread handoffs had higher median latency and substantially lower p99.9. The original build and a separate tuning-only build quantify the impact of the allocator changes.
+Archived reports cover the [two-worker tests](threads-all.md) and [polling and diagnostics](threads.md).
 
 ## Measurements on 20 December 2026
 
-The [December 20 measurements](unaligned/README.md) include [cycles and retired instructions](../../README.md#comparison) for twelve configurations, an updated [interactive workload comparison](unaligned/comparison.html) and an [18-case size sweep](unaligned/size-sweep/).
+The [December 20 measurements](unaligned/README.md) include [cycles and retired instructions](unaligned/README.md#cycles-and-retired-instructions) for twelve configurations, an updated [interactive workload comparison](unaligned/comparison.html) and an [18-case size sweep](unaligned/size-sweep/).
 
 ## Whole-grant cache at `7d4e4a6`
 
-[Open the interactive comparison](comparison.html) locally to switch between p50, p99.9, elapsed time and peak RSS. Select any cell to see the seven paired rounds. The measurements below compare `7d4e4a6` with `f714de9`. The [current README graphs](../../README.md#benchmark-results) use the later cache changes.
+[Open the interactive comparison](comparison.html) locally to switch between p50, p99.9, elapsed time and peak RSS. Select any cell to see the seven paired rounds. The measurements below compare `7d4e4a6` with `f714de9`. The [size sweep](unaligned/README.md#size-sweep) uses the headers from `1217cca`.
 
 The largest gain came from reusing a whole grant on the owning worker. On a 4 KiB allocate, write and free loop, the median fell from **80.1 to 56.8 user core cycles**. For 4 KiB requests with 4 KiB alignment it fell from **116.3 to 61.8 cycles**. The aligned burst also needed 35% less peak RSS. The worker still starts with a 64 KiB window on this host.
 

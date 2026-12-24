@@ -2,7 +2,30 @@
 
 On 20 December 2026 the new cache reduced a repeated **32-byte allocate, write and free** from 54.80 to 31.94 user core cycles. At **4 KiB** the cost fell from 55.27 to 31.90 cycles. With 4 KiB alignment it fell from 60.80 to 38.02. These are medians of seven paired runs against `7d4e4a6` on CPU 2. That revision is called `prior` or `base` below.
 
-The [main comparison](../../../README.md#comparison) uses a separate twelve-way rotation with cycles and retired instructions counted together. The [interactive table](comparison.html) shows all seven rounds of each warm workload. The [earlier report](../README.md) covers the whole-grant cache and the first arena changes.
+The [main comparison](#cycles-and-retired-instructions) uses a separate twelve-way rotation with cycles and retired instructions counted together. The [interactive table](comparison.html) shows all seven rounds of each warm workload. The [earlier report](../README.md) covers the whole-grant cache and the first arena changes.
+
+## Cycles and retired instructions
+
+Each iteration allocates one object, writes its first byte and frees it. The aligned case requests 4,096 bytes with 4,096-byte alignment. The fibmalloc headers match `1217cca`.
+
+| Allocator | 32 B cycles | 32 B inst | 4 KiB cycles | 4 KiB inst | Aligned cycles | Aligned inst |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 32 | 61.00 | 32 | 60.75 | 38 | 74.75 |
+| fibmalloc, 16 MiB | 32 | 61.00 | 32 | 60.75 | 38 | 74.75 |
+| abcmalloc | 108 | 215.00 | 127 | 256.00 | 168 | 270.00 |
+| gperftools TCMalloc | 44 | 82 | 47 | 85.02 | 92 | 126.02 |
+| Google TCMalloc | 63 | 103 | 75 | 113.75 | 118 | 145.75 |
+| snmalloc | 30 | 50.16 | 51 | 76.67 | 101 | 112.67 |
+| rpmalloc | 30 | 48.35 | 49 | 84.00 | 95 | 128.00 |
+| jemalloc | 43 | 73.29 | 68 | 107.02 | 113 | 146.91 |
+| mimalloc | 63 | 101.93 | 93 | 168.70 | 213 | 295.70 |
+| glibc | 38 | 75.00 | 126 | 247.00 | 313 | 511.00 |
+| oneTBB | 173 | 257.00 | 175 | 269.00 | 300 | 340.00 |
+| libumem | 141 | 267.00 | 145 | 274.00 | 819 | 1,071.00 |
+
+The hardware counted user-mode cycles and retired instructions together on one core of a shared Intel Core i7-5960X. The table shows medians of 12 rotating rounds of 1,000,000 operations, rounded to the nearest cycle and two decimal places for instructions. Google TCMalloc used per-CPU caching.
+
+[Raw counts for all 432 loops](counters.csv) · [Mixed workloads](#warm-workloads) · [Size and memory graphs](#size-sweep) · [Disassembly and profiling](#instructions-on-an-ordinary-32-b-hit)
 
 ## Repeated requests
 
@@ -67,7 +90,7 @@ Inlining increases code size. With the cycle-only driver held fixed, the workloa
 
 ## Warm workloads
 
-The [five-way run](workloads.bbench) used CPU 5 and consumer CPU 4. Each trace ran in seven rotating rounds of one million samples with seeds 902314 through 902320. Lower is better in every column. Here each cell gives the median of the seven process values. Win counts in the [workload chart](../../../README.md#benchmarks) use the median of seven within-round ratios. Scheduling delays on this shared machine have a large effect on elapsed time and high percentiles.
+The [five-way run](workloads.bbench) used CPU 5 and consumer CPU 4. Each trace ran in seven rotating rounds of one million samples with seeds 902314 through 902320. Lower is better in every column. Here each cell gives the median of the seven process values. Win counts in the [workload chart](../../charts/workloads.light.png) use the median of seven within-round ratios. Scheduling delays on this shared machine have a large effect on elapsed time and high percentiles.
 
 | Trace | Build | p50 ticks | p99.9 ticks | ns/sample | Peak KiB |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -97,9 +120,92 @@ The default x86-64 worker still starts with a 64 KiB window. The [provisioned wo
 
 [Cold growth](cold.bbench) measured 33 processes per build, each holding 1,024 separate 32 KiB grants and touching every page. In the first 8 MiB the default median was 60,063 ticks, compared with 60,173 previously, 46,487 for abcmalloc, 42,416 for gperftools and 36,573 for snmalloc. Provisioning reduced that first phase to 873 ticks and zero faults. In the next 24 MiB default and provisioned medians were 59,376 and 56,891 ticks. The default allocator still pays for write-prefaulting usable pages before publishing each ordinary window.
 
+## Size sweep
+
+### Latency and cycles
+
+Each warm round trip allocates one object, writes its first byte and frees it. This broader sweep uses 100,000 samples per warm phase and a separate cycle-only run. The [main comparison](#cycles-and-retired-instructions) counts cycles and instructions together over 1,000,000 round trips per process. The p99.9 column times allocation alone, including the fenced timestamp overhead. The two memory columns cover a separate cold fill holding 32 MiB of ordinary 4 KiB requests.
+
+| Allocator | 64 KiB cycles | 4 KiB alloc p99.9 (ns) | Full RSS (MiB) | Payload / RSS |
+| --- | ---: | ---: | ---: | ---: |
+| fibmalloc | 31.6 | 36.0 | 42.5 | 75.3% |
+| fibmalloc, 16 MiB | 31.6 | 36.0 | 43.1 | 74.3% |
+| abcmalloc | 181.1 | 42.0 | 68.8 | 46.5% |
+| gperftools TCMalloc | 47.2 | 29.0 | 40.7 | 78.6% |
+| Google TCMalloc | 178.7 | 1367.0 | 40.0 | 79.9% |
+| snmalloc | 58.0 | 51.0 | 37.1 | 86.4% |
+| rpmalloc | 58.4 | 29.0 | 36.7 | 87.2% |
+| jemalloc | 2646.2 | 94.0 | 38.4 | 83.2% |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-cycle-ratios.github.png">
+  <img alt="User-mode core cycles per warm round trip for each fibmalloc configuration divided by each reference allocator at 18 sizes and alignments" src="../../charts/allocation-cycle-ratios.light.png">
+</picture>
+
+Each cell shows the median of eight ratios, one per matched block. A value of 0.80 means fibmalloc used 20% fewer user-mode core cycles. Blue and amber mark cases where both one-sided 95% bootstrap bounds fell on the same side of 1 after 5,000 resamples. Gray means the bounds included 1. [Ratios and bounds for every request](size-sweep/paired.csv)
+
+Default fibmalloc used fewer cycles than abcmalloc, gperftools, Google TCMalloc and jemalloc on **18 of 18 cases**. It led rpmalloc on 13 and snmalloc on 12. The loop reuses one object. With 128 live objects in the [mixed small trace](#warm-workloads), median latency reached 117 ticks for fibmalloc, 102 for Google and 87 for both gperftools and snmalloc.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-cycles.github.png">
+  <img alt="User-mode core cycles and elapsed nanoseconds per warm round trip across all 18 request cases" src="../../charts/allocation-cycles.light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-latency.github.png">
+  <img alt="Warm allocation, free and round-trip p50 and p99.9 latency for each allocator and request size" src="../../charts/allocation-latency.light.png">
+</picture>
+
+The [round-trip table](size-sweep/roundtrip.csv) reports counter coverage, elapsed time and context switches. The [latency table](size-sweep/latency.csv) includes the empty timestamp bracket, warm allocation and free, and cold first writes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-comparison.github.png">
+  <img alt="Paired warm elapsed time for each fibmalloc configuration divided by each of six reference allocators over all 18 cases" src="../../charts/allocation-comparison.light.png">
+</picture>
+
+The elapsed-time ratios use the same matched blocks and bootstrap procedure. Elapsed time includes kernel work and time spent descheduled. Scheduling delays on this shared host affected the short loops in particular.
+
+### Memory use, occupation and fragmentation
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-memory.github.png">
+  <img alt="Full, peak and post-release RSS and requested bytes as a share of RSS for all eight configurations, plus published backing and occupation for the micron builds" src="../../charts/allocation-memory.light.png">
+</picture>
+
+At 32 MiB live in ordinary 4 KiB requests, the payload occupied **96.3%** of fibmalloc's published user backing and **19.1%** of abcmalloc's. Whole-process RSS also includes metadata, the runtime and measurement buffers. With 4 KiB alignment, peak RSS through refill and release reached **98.4 MiB** for fibmalloc, **108.8 MiB** for abcmalloc and **56.8 MiB** for gperftools. [Memory snapshots](size-sweep/memory.csv)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-fragmentation.github.png">
+  <img alt="Unused grant capacity and extra published backing and RSS growth after fragmented refill" src="../../charts/allocation-fragmentation.light.png">
+</picture>
+
+Internal fragmentation is the unused fraction of live grant bytes. To measure the effect of reuse, one process frees alternating objects and refills with half as many requests of twice the size. A fresh process builds the same live size mix. The graphs compare RSS growth relative to each process's starting RSS. With 32 KiB requests, fragmented refill grew RSS by **23.9 MiB** more than fresh fill for fibmalloc and **16.0 MiB** more for gperftools. [Matched refill measurements](size-sweep/fragmentation.csv)
+
+### Worker boot and first writes
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../charts/allocation-cold.github.png">
+  <img alt="Explicit worker boot time, median cold allocation with page writes, and cold-fill minor faults by request size" src="../../charts/allocation-cold.light.png">
+</picture>
+
+The cold fill writes one byte on every system page that intersects a request. At 4 KiB, default fibmalloc recorded **67** minor faults during explicit boot and **9,635** during fill. Provisioning moved work to startup, with **4,947** faults at boot and **4,909** at fill. Pinned abcmalloc initializes on its first allocation. The other allocators start the cold workload after the loader and benchmark harness have initialized. [Boot and first-write measurements](size-sweep/memory.csv)
+
+### Reproduce the figures
+
+The size sweep ran **3,456 processes** on CPU 6 of a shared Core i7-5960X. Each configuration ran in every order position once per case. Warm timing, fragmented refill and fresh fill each ran in a separate process. Each warm phase took 100,000 samples at every size. The cold burst targets 32 MiB with a cap of 32,768 live allocations and a minimum of four. The [22-workload comparison](#warm-workloads) used a separate run with 1,000,000 samples per process.
+
+Run these commands from the repository root with NumPy and Matplotlib installed. The [capture](size-sweep/raw.json.gz) includes process results, build commands and library identities. The [December 10 archive](../../../research/benchmarks/allocation-profile/) retains the earlier measurements.
+
+```sh
+python3 scripts/workload_chart.py benches/results/unaligned/workloads.json \
+  benches/results/unaligned/peers.json benches/results/unaligned/percpu.json
+python3 scripts/allocation_analysis.py benches/results/unaligned/size-sweep/raw.json.gz \
+  --results benches/results/unaligned/size-sweep
+```
+
 ## Captures and reproduction
 
-The host was a shared Core i7-5960X running x86-64 Linux. GCC 16.2.1 built the main drivers with `-O3 -march=native`. The [grouped capture](counters.json.gz) contains build commands, provider revisions, counters, scheduling data and the individual samples' summary statistics. [Per-process totals](counters.csv) preserve the exact integers behind the [comparison table](../../../README.md#comparison). The [cycle-only control](cycles-only.bbench) on CPU 5 used the same 12-way rotation before the instruction counter was added. The [18-case sweep](size-sweep/raw.json.gz) used that cycle-only driver with the same allocator headers. Its [tables](size-sweep/) and the [main comparison](counters.bbench) have different sample counts and rotations.
+The host was a shared Core i7-5960X running x86-64 Linux. GCC 16.2.1 built the main drivers with `-O3 -march=native`. The [grouped capture](counters.json.gz) contains build commands, provider revisions, counters, scheduling data and the individual samples' summary statistics. [Per-process totals](counters.csv) preserve the exact integers behind the [comparison table](#cycles-and-retired-instructions). The [cycle-only control](cycles-only.bbench) on CPU 5 used the same 12-way rotation before the instruction counter was added. The [18-case sweep](size-sweep/raw.json.gz) used that cycle-only driver with the same allocator headers. Its [tables](size-sweep/) and the [main comparison](counters.bbench) have different sample counts and rotations.
 
 Also recorded are the [tree microbenchmarks](tree.bbench), [full growth comparison](growth.bbench) and [original programs and pathways](legacy.bbench). Each text table has a JSON file of the same name. The runs used memory-limited systemd scopes with swap disabled and at most two CPUs per job. Checkpointed jobs resumed from completed groups. Use the normal guard on a host with sufficient memory.
 
