@@ -6,7 +6,7 @@
 
 <div align="left">
 
-**fibmalloc** is a standalone, header-only C++23 implementation of `malloc` for game engines, servers and compute workers with predictable memory demand. It builds on the *micron* core library and preserves the `abc` C++ API, weak C symbols and worker boot hook of **abcmalloc**, *micron*’s previous default allocator. Fibmalloc uses per-worker size-class runs for small objects and a Fibonacci buddy allocator for page-sized grants.
+**fibmalloc** is a standalone, header-only C++23 implementation of `malloc` for game engines, servers and compute workers with predictable memory demand. It builds on the *micron* core library and preserves the `abc` C++ API, weak C symbols and worker boot hook of **abcmalloc**. Fibmalloc uses per-worker size-class runs for small objects and a Fibonacci buddy allocator for page-sized grants.
 
 </div>
 
@@ -21,26 +21,96 @@
 
 #### Comparison
 
-**Two workers, CPU nanoseconds per pair.** Each pair frees one object and allocates its replacement. In the **local** tests, each worker frees its own objects. In the **swap** tests, the workers exchange batches of 256 pointers and free each other's objects. Mixed requests range from 1 to 512 bytes. Lower is better.
+Each cell shows **p50 / p99.9 latency in nanoseconds** for one free and replacement allocation. The first number is the median. About one pair in 1,000 took longer than the second number. Mixed requests range from 1 to 512 bytes. Lower is better.
 
-| Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
+##### Single Threaded (with locking)
+
+The main thread runs the test. Fibmalloc and abcmalloc use their thread-safe builds. The other allocators use their standard settings.
+
+<!-- bench:locked -->
+
+| Allocator | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 27 / 50 | 27 / 61 | 36 / 78 |
+| fibmalloc, 16 MiB | 27 / 58 | 36 / 74 | 39 / 76 |
+| abcmalloc | 29 / 44 | 35 / 74 | 46 / 77 |
+| gperftools TCMalloc | 21 / 28 | 22 / 35 | 31 / 40 |
+| Google TCMalloc | 25 / 35 | 25 / 101 | 32 / 750 |
+| snmalloc | 19 / 34 | 21 / 45 | 34 / 51 |
+| rpmalloc | 21 / 28 | 23 / 40 | 32 / 145 |
+| jemalloc | 23 / 55 | 23 / 228 | 31 / 115 |
+| mimalloc | 28 / 45 | 21 / 49 | 45 / 78 |
+| glibc | 21 / 37 | 21 / 62 | 29 / 50 |
+| oneTBB | 34 / 55 | 41 / 93 | 54 / 113 |
+| libumem | 35 / 58 | 42 / 61 | 41 / 69 |
+
+<!-- /bench:locked -->
+
+##### Single Threaded (locking OFF)
+
+These two allocators support a single-threaded configuration in the [runner](scripts/bench.py). [Fibmalloc](#single-threaded-builds) compiles out its allocator locks. Abcmalloc skips the owner lookup on free but still locks its virtual address tables during growth.
+
+<!-- bench:unlocked -->
+
+| Allocator | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 26 / 42 | 26 / 48 | 33 / 61 |
+| fibmalloc, 16 MiB | 26 / 42 | 35 / 68 | 36 / 71 |
+| abcmalloc | 27 / 36 | 34 / 73 | 45 / 63 |
+
+<!-- /bench:unlocked -->
+
+##### Two Worker
+
+Each worker frees its own objects in the **local** tests. In the **swap** tests, the two workers exchange batches of 256 pointers and free each other's objects.
+
+<!-- bench:two -->
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 55.0 | 67.2 | 66.1 | 141.6 | 215.8 | 323.7 |
-| fibmalloc, 16 MiB | 54.5 | 74.5 | 74.4 | 146.6 | 241.8 | 332.3 |
-| abcmalloc | 59.1 | 78.9 | 87.5 | 168.0 | 278.2 | 424.9 |
-| gperftools TCMalloc | 43.0 | 52.0 | 52.5 | 89.9 | 180.6 | 171.9 |
-| Google TCMalloc | 51.4 | 60.8 | 65.4 | 102.7 | 195.1 | 215.2 |
-| snmalloc | 40.6 | 55.9 | 61.6 | 100.5 | 250.1 | 422.1 |
-| rpmalloc | 43.0 | 50.0 | 55.5 | 95.4 | 195.4 | 297.5 |
-| jemalloc | 44.4 | 52.3 | 60.4 | 94.5 | 198.3 | 188.1 |
-| mimalloc | 57.3 | 51.4 | 87.5 | 108.9 | 277.1 | 350.7 |
-| glibc | 42.6 | 50.6 | 81.8 | 86.2 | 187.3 | 2,395.6 |
-| oneTBB | 71.7 | 87.0 | 112.3 | 137.3 | 329.6 | 379.1 |
-| libumem | 69.2 | 91.5 | 80.5 | 121.9 | 252.7 | 208.1 |
+| **fibmalloc** | 31 / 76 | 35 / 79 | 42 / 114 | 86 / 499 | 74 / 397 | 65 / 381 |
+| fibmalloc, 16 MiB | 31 / 80 | 41 / 99 | 45 / 113 | 81 / 488 | 92 / 435 | 83 / 405 |
+| abcmalloc | 35 / 58 | 46 / 139 | 56 / 98 | 51 / 11,717 | 70 / 14,057 | 73 / 13,235 |
+| gperftools TCMalloc | 24 / 54 | 24 / 334 | 34 / 151 | 23 / 82 | 50 / 640 | 35 / 106 |
+| Google TCMalloc | 27 / 57 | 28 / 223 | 35 / 1,053 | 27 / 92 | 52 / 272 | 36 / 1,289 |
+| snmalloc | 22 / 51 | 24 / 58 | 40 / 76 | 23 / 258 | 52 / 2,116 | 70 / 7,282 |
+| rpmalloc | 23 / 35 | 25 / 52 | 34 / 186 | 23 / 96 | 83 / 225 | 41 / 1,873 |
+| jemalloc | 26 / 83 | 25 / 291 | 33 / 104 | 25 / 87 | 50 / 1,080 | 33 / 175 |
+| mimalloc | 32 / 61 | 24 / 60 | 57 / 87 | 126 / 1,798 | 90 / 1,501 | 59 / 4,355 |
+| glibc | 24 / 46 | 24 / 98 | 52 / 96 | 23 / 109 | 52 / 1,256 | 378 / 44,887 |
+| oneTBB | 42 / 75 | 48 / 106 | 64 / 141 | 90 / 1,578 | 99 / 1,614 | 245 / 620 |
+| libumem | 42 / 97 | 48 / 321 | 47 / 89 | 43 / 110 | 73 / 3,598 | 57 / 158 |
 
-The [benchmark](benches/fib_threads.cpp) adds both workers' CPU times and divides by 65,536 pairs per process. The table shows medians across seven rounds on a heavily loaded Intel Core i7-5960X. Each fibmalloc worker started with a 64 KiB window by default or a [16 MiB budget](benches/bench_provision.hpp) in the provisioned build.
+<!-- /bench:two -->
 
-[Two-worker latency and memory](#multithreaded-allocation) · [One worker](#one-worker) · [Freestanding results](#freestanding-results) · [Hosted measurements at `c9dc2de`](benches/results/threads-remote.json)
+##### 8 Worker
+
+All eight workers run the same loop. In the swap tests, each worker passes its batch to the next worker in a ring. The eight workers run on distinct logical CPUs under a **shared two-core CPU quota**. Scheduling delays can affect the tail latencies.
+
+<!-- bench:eight -->
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 36 / 96 | 37 / 115 | 48 / 137 | 83 / 565 | 85 / 429 | 81 / 693 |
+| fibmalloc, 16 MiB | 40 / 237 | 48 / 179 | 61 / 237 | 101 / 737 | 115 / 640 | 127 / 668 |
+| abcmalloc | 44 / 79 | 56 / 210 | 62 / 193 | 77 / 7,657 | 114 / 9,228 | 119 / 8,060 |
+| gperftools TCMalloc | 27 / 72 | 29 / 769 | 36 / 144 | 27 / 101 | 55 / 1,679 | 43 / 144 |
+| Google TCMalloc | 33 / 75 | 35 / 350 | 41 / 1,537 | 33 / 160 | 57 / 438 | 45 / 1,834 |
+| snmalloc | 27 / 64 | 28 / 75 | 44 / 85 | 29 / 360 | 59 / 2,411 | 95 / 9,273 |
+| rpmalloc | 27 / 40 | 29 / 74 | 39 / 219 | 29 / 156 | 87 / 251 | 48 / 2,587 |
+| jemalloc | 31 / 103 | 31 / 437 | 37 / 164 | 31 / 143 | 55 / 2,121 | 41 / 226 |
+| mimalloc | 39 / 79 | 29 / 105 | 64 / 116 | 96 / 1,919 | 99 / 1,432 | 68 / 5,154 |
+| glibc | 27 / 52 | 28 / 145 | 61 / 104 | 27 / 147 | 59 / 1,958 | 370 / 68,440 |
+| oneTBB | 47 / 95 | 59 / 167 | 75 / 172 | 99 / 1,773 | 105 / 1,625 | 281 / 2,310 |
+| libumem | 53 / 115 | 61 / 587 | 57 / 109 | 56 / 165 | 81 / 7,094 | 65 / 236 |
+
+<!-- /bench:eight -->
+
+These are medians over seven rounds. The default fibmalloc worker starts with a 64 KiB window. The [16 MiB build](benches/bench_provision.hpp) provisions 16 MiB per worker and prepares at least 32 slots in every small size class during startup.
+
+**Latency charts** &nbsp; [Main thread](benches/charts/single.svg) · [Two workers](benches/charts/workers-2.svg) · [Eight workers](benches/charts/workers-8.svg)
+
+[Latency ratios](#latency-ratios) · [CPU and elapsed time](#cpu-and-elapsed-time) · [Startup and memory](#worker-boot-and-first-writes) · [Freestanding results](#freestanding-results) · [Reproduce the results](#reproduce-the-results)
 
 ------
 
@@ -88,7 +158,7 @@ python3 scripts/standalone.py
 prefix="$PWD/.build/standalone"
 ```
 
-`ninja standalone` runs the same command. The installer uses [micron 1.10.2](https://github.com/rfgplk/micron.cpp/tree/b0a8e79867e2974f406c44ce04318a7e9d2af65b) from a sibling `../micron` repository when it contains that commit. Otherwise it fetches the commit over HTTPS. The headers check for **`MICRON_ABI == 9`** at compile time. No system installation of micron is needed.
+`ninja standalone` runs the same command. The installer uses [micron 1.11 at `4db7f6d3`](https://github.com/rfgplk/micron.cpp/tree/4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121) from a sibling `../micron` repository when it contains that commit. Otherwise it fetches the commit over HTTPS. The headers check for **`MICRON_ABI == 9`** at compile time. No system installation of micron is needed.
 
 | File under `$prefix` | Use |
 | --- | --- |
@@ -97,7 +167,7 @@ prefix="$PWD/.build/standalone"
 | `lib/libfibmalloc.a` | Archive for linking the same functions into an executable |
 | `LICENSE` and `LICENSE_1_0.txt` | Allocator and micron licenses |
 
-You can move the entire directory into your project. Keep `include/micron` and `include/external` together. The installer puts fibmalloc in micron's allocator directory so relative includes and the public header select the same implementation.
+You can move the entire directory into your project. Keep the `include/micron` tree intact. The installer puts fibmalloc in micron's allocator directory so relative includes and the public header select the same implementation.
 
 To **install elsewhere**, use a dedicated directory. You can skip this step if the default location suits you.
 
@@ -196,7 +266,19 @@ g++ -std=c++23 -O2 -pthread -I.build/fib -DMICRON_ABCMALLOC_STD=1 example.cpp -o
 
 The generated `.build/fib` tree refers back to this checkout. Only micron is needed for this step. Edit `src/` and rebuild every translation unit that uses the allocator. For the standalone installation, rerun the installer after editing the headers.
 
-For the micron 1.11 migration, see the [ABC compatibility review](COMPATIBILITY.md). It covers Doctor repair and quarantine, sheet operations, configuration differences and [how to read Fibonacci windows](COMPATIBILITY.md#reading-a-fibmalloc-heap). Diagnostic checks require `ABCMALLOC_DOCTOR_HELP`. Add `MICRON_ABC_INSPECT_DETAILS` to publish additional inspection offsets.
+The [ABC compatibility review](COMPATIBILITY.md) for micron 1.11 covers Doctor repair and quarantine, sheet operations, configuration differences and [how to read Fibonacci windows](COMPATIBILITY.md#reading-a-fibmalloc-heap). Diagnostic checks require `ABCMALLOC_DOCTOR_HELP`. Add `MICRON_ABC_INSPECT_DETAILS` to publish additional inspection offsets.
+
+###### Single-threaded builds
+
+Hosted builds enable thread safety by default. For a program that allocates and frees on just one thread throughout its lifetime, define `MICRON_ABC_SINGLE_THREADED` when compiling every translation unit that includes the allocator, including any startup code. This removes the arena guards, shared mapping and registry locks, and cross-thread free handling. The optional Doctor diagnostics keep a separate ledger lock for signal handling. `FIBMALLOC_WORKERS=1` only changes the inline pool size.
+
+```sh
+g++ -std=c++23 -O2 -I.build/fib -DMICRON_ABCMALLOC_STD=1 \
+  -DMICRON_ABC_SINGLE_THREADED example.cpp -o single
+./single
+```
+
+For the standalone C libraries, build a separate installation with `CXXFLAGS=-DMICRON_ABC_SINGLE_THREADED python3 scripts/standalone.py --prefix .build/single`. Keep the default build if another thread, including a library or runtime thread, can call the allocator. Defining both `MICRON_ABC_SINGLE_THREADED` and `MICRON_ABC_MT` is a compile error.
 
 ###### Freestanding Linux
 
@@ -220,7 +302,7 @@ Each worker owns an **arena** that manages memory in regions called **windows**.
 
 ###### Allocation and lifetime
 
-The default 64-bit build uses windows for requests up to 256 KiB. This limit varies by platform and configuration.
+In the default 64-bit build, the worker chooses how to allocate memory based on the request size.
 
 | Request size | What the worker does |
 | --- | --- |
@@ -228,11 +310,11 @@ The default 64-bit build uses windows for requests up to 256 KiB. This limit var
 | 4 KiB through 256 KiB | Takes the smallest Fibonacci block that fits the request. |
 | Above 256 KiB | Uses a [dedicated mapping](#dedicated-mappings). The OS supplies pages as the application touches them. |
 
-**Local reuse.** Each worker caches up to 48 free slots in each of 25 size classes by default. It can reuse the last freed slot or block immediately if the next request fits the same size range.
+**Local reuse.** A worker can reuse the last freed slot or block immediately if the next request fits. It also caches up to 48 slots in each of 25 size classes. When that cache is empty, the worker takes a free slot from a run of the requested size. If none is available, a bitmap identifies the smallest larger class with space. The extra capacity is limited to half the request plus 31 bytes. If no class fits, the worker starts a new run.
 
 **Page allocation.** The worker rounds the number of 4 KiB units up to a Fibonacci number (1, 2, 3, 5, 8, …). For example, a 16 KiB request takes a 20 KiB block. The worker can split a 32 KiB block into 20 KiB and 12 KiB, then merge the two parts when both are free.
 
-**Growth.** As space runs low, the worker prepares the next window in batches. It asks Linux to [prefault pages for writing](https://man7.org/linux/man-pages/man2/madvise.2.html) or writes to each page itself. Allocations can use the window only once all usable pages are ready, so a sudden increase in demand can delay a request.
+**Growth.** Each window initializes run metadata only for its usable pages. As space runs low, the worker prepares the next window in batches. It asks Linux to [prefault pages for writing](https://man7.org/linux/man-pages/man2/madvise.2.html) or writes to each page itself. Allocations can use the window only once all usable pages are ready, so a sudden increase in demand can delay a request.
 
 **Cross-thread frees.** When another thread frees an object, it sends the pointer to the owner's inbox. If the inbox is full, the thread records the free in a bitmap without allocating memory. The owner can reuse the memory once it processes the free. At thread exit, the owner drains pending frees. Later frees may wait until another worker takes over the arena.
 
@@ -240,15 +322,17 @@ The default 64-bit build uses windows for requests up to 256 KiB. This limit var
 
 ###### Dedicated mappings
 
-The default 64-bit build uses dedicated mappings above 256 KiB. Each arena can keep one freed mapping per power-of-two size bin, up to 128 MiB of capacity per entry. This cache survives worker exit and is independent of `FIBMALLOC_RETAIN_BYTES_PER_WORKER`. Freeing a second mapping in the same bin evicts the previous one. A workload that repeatedly fills several same-bin buffers can therefore pay mapping costs and first-write faults on every cycle. Keeping reusable buffers in the application can avoid that churn.
+The default 64-bit build uses dedicated mappings above 256 KiB. Each arena can keep one freed mapping per power-of-two size bin, up to 128 MiB of capacity per entry. This cache survives worker exit and is independent of `FIBMALLOC_RETAIN_BYTES_PER_WORKER`. A workload that repeatedly fills several same-bin buffers can therefore pay mapping costs and first-write faults on every cycle. Keeping reusable buffers in the application can avoid that churn.
 
-On 64-bit builds, windows and dedicated mappings share a 256 GiB virtual address reservation. Slices round up to multiples of 2 MiB including the guard, so the reservation holds at most 131,072 single-slice allocations. On 32-bit builds the defaults are 1 GiB and 64 KiB. Set `MICRON_ABC_VA_RESERVE_SIZE` in bytes to a positive multiple of the slice size to change the reservation. Larger reservations also grow the lookup tables. When the reservation cannot supply a range, the allocator can map it separately and update the outside index under a process-wide lock.
+On 64-bit builds, windows and dedicated mappings share a 256 GiB virtual address reservation. Slices round up to multiples of 2 MiB including the guard, so the reservation holds at most 131,072 single-slice allocations. On 32-bit builds the defaults are 1 GiB and 64 KiB. Set `MICRON_ABC_VA_RESERVE_SIZE` in bytes to a positive multiple of the slice size to change the reservation. Larger reservations also grow the lookup tables. When the reservation cannot supply a range, the allocator can map it separately and update the outside index. Thread-safe builds protect that update with a process-wide lock.
 
 The writable part of a guarded slice and the inaccessible tail typically cost two Linux virtual memory areas. Check `/proc/self/maps` and `/proc/sys/vm/max_map_count` when sizing workloads with many live buffers. The kernel can refuse a mapping or protection change with `ENOMEM` even with physical memory available. Increasing the reservation does not raise this kernel limit.
 
 ###### Provisioning a worker
 
 Call `abc::warmup()` on the worker to check readiness before accepting work. It returns `true` once the configured windows and class demand are ready. If claiming an arena or preparing a window fails, it returns `false`. Retry on the same thread once resources are available. Calling it again after success reuses the provisioned arena. The existing `__boot_abcmalloc()` hook performs the same setup and discards the result.
+
+On Linux kernels that support expedited private barriers, fibmalloc registers the barrier when a thread first requests exclusive access for `freeze_sheet` or `relinquish`. That first operation can take longer. On kernels without this support, both sides use hardware fences.
 
 With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough ordinary windows to cover the configured byte count. The byte count measures mapped capacity. Fibonacci rounding and partially occupied runs affect the live payload that fits in it. On 64-bit targets a full window spans 2 MiB, including its configured guard. The 32-bit window spans 64 KiB. Known class demand can be supplied as counts indexed by granted bytes divided by 32. For example, the following configuration provisions a 16 MiB working set and prepares slots for 1,536 simultaneous 32-byte objects and 512 simultaneous 64-byte objects per worker.
 
@@ -265,17 +349,18 @@ With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough
 
 | Compile-time setting | Default | Effect |
 | --- | --- | --- |
-| `FIBMALLOC_RETAIN_BYTES_PER_WORKER` | 24 MiB on amd64, zero elsewhere | Lets an ordinary cache-enabled worker keep additional full windows that it actually needed. Set to `0` for the previous trim policy. |
+| `FIBMALLOC_RETAIN_BYTES_PER_WORKER` | 24 MiB on amd64, zero elsewhere | Lets an ordinary cache-enabled worker keep additional full windows that it actually needed. Set to `0` to release extra windows when they become idle. |
+| `FIBMALLOC_BITMAP_REUSE` | `1` | Use a bitmap to find a larger compatible run on a small allocation miss. Set to `0` to skip this search. Explicit class demand, tier limits and builds without the fast cache skip it automatically. |
 | `FIBMALLOC_RUN_BATCH` | `0` | Set to `1` to replace each small-class slot cache with a bitmap covering up to 64 slots in one run. |
 | `FIBMALLOC_SUBTREE_RECLAIM` | `0` | Set to `1` to let a large rank request reclaim an empty Fibonacci subtree when a live or protected run prevents reclaiming the whole window. |
 | `FIBMALLOC_RUN_HINT_COUNT` | `256` | Sets the number of direct-mapped page-to-run hints per worker. Use a positive power of two. The tested value `1024` costs 12 KiB extra per amd64 shard and reduces collisions on randomized frees. |
 | `FIBMALLOC_INBOX_SIZE` | `512` or `64` | Remote frees per worker before overflow. Use a power of two of at least 2. The default 64-bit threaded build stores 512 pointers. 32-bit builds and builds with sized scrubbing, Doctor or detailed inspection store 64 full records by default. |
 
-The retention budget rounds down to full windows and applies only to extra published capacity above the ordinary high-water threshold. The amd64 default permits twelve extra 2 MiB windows. Each guarded window has 511 usable 4 KiB pages. Provisioning, the single spare, metadata and the application's live working set have separate costs. An unconfigured amd64 worker still starts at 64 KiB. A sleeping worker keeps its cache. At normal worker exit the shard releases the spare and eligible extra backing. Queued or live grants, frozen windows, temporal or quarantined runs and explicitly provisioned classes retain their protections.
+The retention budget rounds down to full windows and applies only to extra published capacity above the ordinary high-water threshold. The amd64 default permits twelve extra 2 MiB windows. Each guarded window has 511 usable 4 KiB pages. Provisioning, the single spare, metadata and the application's live working set have separate costs. A sleeping worker keeps its cache. At normal worker exit the shard releases the spare and eligible extra backing. Queued or live grants, frozen windows, temporal or quarantined runs and explicitly provisioned classes retain their protections.
 
 On AArch64, workloads that repeatedly grow and shrink can test `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=25165824u` for the amd64 budget. Retaining those windows can reduce repeated prefaulting and raise resident memory across the worker pool. Compare first-write faults, latency and peak RSS at the expected worker count.
 
-The switches, hint count and byte limit are independent. To enable both algorithms and the wider hint table, compile with `-DFIBMALLOC_RUN_BATCH=1 -DFIBMALLOC_SUBTREE_RECLAIM=1 -DFIBMALLOC_RUN_HINT_COUNT=1024`. This uses the architecture's default retention budget. To select the tested 32 MiB configuration, also pass `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u`. Apply the same definitions to all translation units containing inline allocator code.
+To enable run batches, subtree reclamation and a wider hint table, compile with `-DFIBMALLOC_RUN_BATCH=1 -DFIBMALLOC_SUBTREE_RECLAIM=1 -DFIBMALLOC_RUN_HINT_COUNT=1024`. This uses the architecture's default retention budget. To select the tested 32 MiB configuration, also pass `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u`. Apply the same definitions to all translation units containing inline allocator code.
 
 ------
 
@@ -338,9 +423,11 @@ Pass a power-of-two alignment to the aligned allocation functions. `abc::aligned
 
 The weak C exports are `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign`, `memalign`, `valloc` and `pvalloc`. C callers release the returned pointers with `free`, including those from the aligned variants.
 
-Hosted C allocation failures set `errno` to `ENOMEM`. Invalid alignments for `aligned_alloc` and `memalign` set `EINVAL`. `posix_memalign` returns the error number directly. Successful zero-size calls to `malloc`, `calloc` and `realloc(NULL, 0)` return distinct pointers that can be freed. For a live pointer, `realloc(p, 0)` frees it and returns null. The explicit `abc::alloc(0)` and `abc::calloc` with a zero argument still return null.
+Hosted C allocation failures set `errno` to `ENOMEM`. Invalid alignments for `aligned_alloc` and `memalign` set `EINVAL`. `posix_memalign` returns the error number directly. Successful zero-size calls to `malloc`, `calloc` and `realloc(NULL, 0)` return distinct pointers that can be freed. For a live pointer, `realloc(p, 0)` frees it and returns null. The C++ calls `abc::alloc(0)` and `abc::calloc` with a zero argument return null.
 
 ##### Benchmarks
+
+[Latency ratios against each allocator](#latency-ratios) · [CPU and elapsed time](#cpu-and-elapsed-time) · [Worker boot and first writes](#worker-boot-and-first-writes)
 
 [Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
 
@@ -350,8 +437,10 @@ python3 scripts/run_vs.py --list
 
 scripts/guarded.sh python3 scripts/run_benches.py --quick
 scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
-scripts/guarded.sh python3 scripts/run_vs.py threads --allocator abc --save worker-comparison
-scripts/guarded.sh python3 scripts/run_vs.py threads --freestanding --allocator abc --save native-comparison
+scripts/guarded.sh --small python3 scripts/run_vs.py single --allocator abc --save single-comparison
+scripts/guarded.sh --small python3 scripts/run_vs.py threads --workers 2 --allocator abc --save worker-comparison
+scripts/guarded.sh --small python3 scripts/run_vs.py threads --workers 8 --allocator abc --save eight-comparison
+scripts/guarded.sh --small python3 scripts/run_vs.py threads --freestanding --allocator abc --save native-comparison
 scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
 scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
 scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
@@ -363,12 +452,21 @@ With no names, the runners cover the regular groups below. Use `--quick` to try 
 | --- | --- |
 | `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
 | `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
-| `threads` (opt-in) | One worker, two local workers and two workers exchanging batches. Each tests 32 B, mixed 1–512 B and 4 KiB requests. Choose individual cases with repeatable `--thread-trace`. Set two distinct CPUs with `--cpu` and `--other-cpu` or allow automatic selection. |
+| `single` (opt-in) | Runs on the main thread with locking enabled and disabled. Select `solo-32`, `solo-mixed` or `solo-4k` with `--thread-trace`. |
+| `threads` (opt-in) | Use `--workers 2` or `--workers 8` for local frees and cross-thread swaps. Without a count, it runs the original one- and two-worker traces. Each worker needs a distinct logical CPU. `--cpu` and `--other-cpu` select the first two. The runner prefers separate cores for the rest. |
 | `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
 | `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
 | `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
 
+Use `--list` to see the traces for each worker count. Repeat `--thread-trace` to restrict the run. The sample count must divide evenly among workers. Both drivers report p50 and p99.9 in nanoseconds alongside the raw counter ticks. Add `--include-hpc` to run the default and 16 MiB configurations together.
+
+The `bench_single`, `bench_threads` and `bench_eight` Ninja targets and their variants use `scripts/guarded.sh --small`. This profile limits the job to 768 MiB. It starts or resumes with 2 GiB available on the host, pauses below 1,792 MiB and stops below 1,536 MiB. Repeat any timing run interrupted by a pause.
+
 On amd64, `threads --freestanding` links the driver with micron startup and uses `micron::auto_thread`, TLS and `micron::barrier`. The runner checks the ELF file for a dynamic loader and shared dependencies. The same loop, counters, sample sizes and output tables work in both modes. Keep these runs separate because barrier and thread costs differ. For a freestanding comparison use `--allocator abc` or pass a static build of the same driver with `--exe`. Preloaded libraries require the hosted driver.
+
+###### Profiling small allocations
+
+Run `ninja bench_bitmap` to compare the small-allocation path with the larger-class search enabled and disabled. This Linux probe requires access to user-space hardware performance counters. It measures cycles and instructions for allocations only. It returns slots directly to their runs between batches so the next allocation has to consult the run bitmap. The 32-byte case spans both bitmap words. The mixed cases cover 16 classes. The fallback case starts with a 160-byte run and requests 128 bytes. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The compiler stack reports and disassembly are in `bin/bitmap/`.
 
 ###### Comparison providers
 
@@ -386,7 +484,7 @@ The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another director
 
 Repeat `--allocator` to restrict the comparison. For custom warm workload builds, pass `--exe NAME PATH` once per extra `fib_workloads` binary. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
 
-Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/default.json` or `logs/vs/provisioned.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The chart generator requires NumPy and Matplotlib.
+Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/`. The `single` group writes separate reports for locking on and off, such as `single-default.json` and `single-default-no-locks.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The allocation-profile chart generator requires NumPy and Matplotlib. The comparison charts use only the Python standard library.
 
 ```sh
 python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
@@ -394,7 +492,7 @@ python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts 
 
 ###### Optional Duck builds
 
-**Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/b0a8e79867e2974f406c44ce04318a7e9d2af65b/tools/src). Follow the build instructions in micron.cpp and put `duck` on your PATH. Add `--duck` to either Python runner to build just the selected drivers with the matching manifest. External allocator libraries still use their own build tools.
+**Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121/tools/src). Follow the build instructions in micron.cpp and put `duck` on your PATH. Add `--duck` to either Python runner to build selected drivers with the matching manifest. The `single` group and `--freestanding` use the runner’s compiler commands directly. External allocator libraries still use their own build tools.
 
 ```sh
 scripts/guarded.sh python3 scripts/run_benches.py --duck --quick tiny32
@@ -414,133 +512,287 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 ##### Benchmark results
 
-###### Multithreaded allocation
+The [driver](benches/fib_threads.cpp) fills 256 slots per worker and runs 8,192 warmup pairs per worker. Each timed pair checks the first byte of the old object, frees it, allocates a replacement and writes its first byte. A single-threaded process measures 1,000,000 pairs on the main thread. The two- and eight-worker processes split 65,536 pairs evenly among the workers.
 
-The [hosted run](benches/results/threads-remote.json) used two workers on separate cores. Each worker filled 256 slots, warmed up with 8,192 operations and measured 32,768 pairs per round. Each pair checks the first byte of an object, frees it, allocates a replacement and writes its first byte.
+The driver merges each process's latency histograms before computing p50 and p99.9. The runner converts timestamp counter ticks to nanoseconds using the median of five measurements against `CLOCK_MONOTONIC_RAW`. The [comparison](#comparison) shows the median of each percentile over seven processes, rounded to the nearest nanosecond. For latencies above 65,535 ticks (about 22 µs here), the histogram reports the upper edge of each bin. The per-pair timers exclude batch barriers and the final drain of cross-thread frees.
 
-Each cell shows **p50 / p99.9 latency in timestamp counter ticks**. The driver merges both workers' samples before calculating each percentile. The table gives the median of each percentile over seven rounds. The [CPU times](#comparison) include the work of exchanging pointers and draining pending frees. The per-pair timestamps exclude the batch barriers and final drain.
+###### Latency ratios
 
-| Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 108 / 321 | 123 / 822 | 138 / 678 | 138 / 5,322 | 327 / 5,829 | 378 / 7,143 |
-| fibmalloc, 16 MiB | 108 / 318 | 150 / 933 | 159 / 1,020 | 138 / 5,274 | 348 / 6,900 | 393 / 6,768 |
-| abcmalloc | 129 / 612 | 168 / 870 | 198 / 1,200 | 162 / 72,191 | 351 / 146,431 | 393 / 322,559 |
-| gperftools TCMalloc | 78 / 279 | 84 / 1,518 | 105 / 609 | 78 / 3,813 | 264 / 10,530 | 273 / 4,092 |
-| Google TCMalloc | 99 / 582 | 102 / 1,074 | 117 / 4,767 | 96 / 11,004 | 273 / 12,264 | 288 / 40,452 |
-| snmalloc | 69 / 294 | 90 / 972 | 129 / 630 | 78 / 5,508 | 321 / 57,837 | 606 / 83,455 |
-| rpmalloc | 75 / 549 | 84 / 627 | 108 / 675 | 81 / 4,554 | 300 / 5,097 | 312 / 152,575 |
-| jemalloc | 81 / 558 | 84 / 1,923 | 108 / 621 | 84 / 4,518 | 267 / 31,860 | 279 / 17,076 |
-| mimalloc | 117 / 429 | 84 / 804 | 204 / 897 | 96 / 14,532 | 360 / 17,898 | 357 / 169,471 |
-| glibc | 78 / 267 | 81 / 747 | 186 / 954 | 78 / 2,406 | 276 / 3,915 | 5,607 / 679,935 |
-| oneTBB | 159 / 642 | 186 / 1,122 | 252 / 1,296 | 162 / 12,033 | 543 / 15,909 | 429 / 11,121 |
-| libumem | 156 / 390 | 186 / 1,875 | 180 / 726 | 156 / 8,448 | 372 / 26,625 | 354 / 9,231 |
+Each cell gives **p50 / p99.9** for default fibmalloc divided by the peer in that row. **0.80×** means fibmalloc took 20% less time, **1.00×** means equal time and **1.20×** means 20% more. Each ratio is the median of seven ratios computed within rounds that used the same seed. Dividing the rounded times in the [comparison](#comparison) can give a different result.
 
-For 4 KiB swaps, gperftools TCMalloc had the lowest median and p99.9 latency. Default fibmalloc used 323.7 ns of worker CPU per pair and peaked at 16,644 KiB RSS. Pinned abcmalloc used 424.9 ns and peaked at 13,440 KiB.
+<!-- bench:ratios -->
 
-Host load affected how long workers waited for each other during swaps. These runs used fewer than the one million pairs per process required by the [runner's timing check](scripts/bench.py).
+<details open>
+<summary>Single Threaded (with locking)</summary>
 
-<details>
-<summary>Elapsed time and peak memory for all 12 hosted configurations</summary>
-
-**Elapsed nanoseconds per pair** include time spent waiting at barriers and time the workers spent off CPU.
-
-| Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 124.8 | 281.8 | 149.0 | 14,068.9 | 13,087.1 | 10,355.1 |
-| fibmalloc, 16 MiB | 124.6 | 214.7 | 198.8 | 12,656.2 | 12,343.7 | 9,304.7 |
-| abcmalloc | 268.9 | 377.9 | 191.0 | 11,686.2 | 13,715.2 | 12,694.0 |
-| gperftools TCMalloc | 159.9 | 148.5 | 105.8 | 15,852.9 | 10,523.9 | 11,243.4 |
-| Google TCMalloc | 167.3 | 184.5 | 195.9 | 10,338.1 | 14,904.6 | 10,847.6 |
-| snmalloc | 210.2 | 251.2 | 151.6 | 13,372.5 | 9,838.5 | 12,241.6 |
-| rpmalloc | 299.1 | 104.1 | 130.3 | 9,343.7 | 9,303.0 | 16,930.5 |
-| jemalloc | 140.1 | 166.0 | 140.8 | 12,614.9 | 12,295.1 | 11,633.3 |
-| mimalloc | 183.8 | 201.2 | 208.5 | 9,735.9 | 12,381.2 | 10,354.7 |
-| glibc | 121.1 | 104.0 | 213.0 | 12,733.8 | 11,312.0 | 13,104.1 |
-| oneTBB | 177.3 | 328.5 | 601.7 | 12,080.5 | 13,784.3 | 9,327.0 |
-| libumem | 273.2 | 519.7 | 240.2 | 11,133.9 | 11,834.1 | 12,454.6 |
-
-**Peak process RSS in KiB** includes both workers, startup, the initial fill and benchmark storage.
-
-| Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 5,408 | 6,976 | 11,752 | 5,816 | 8,016 | 16,644 |
-| fibmalloc, 16 MiB | 44,448 | 44,456 | 44,452 | 44,476 | 44,492 | 44,500 |
-| abcmalloc | 5,260 | 5,556 | 9,340 | 5,348 | 5,596 | 13,440 |
-| gperftools TCMalloc | 9,012 | 9,384 | 11,232 | 9,028 | 9,700 | 11,252 |
-| Google TCMalloc | 8,184 | 8,520 | 10,268 | 8,220 | 8,592 | 10,448 |
-| snmalloc | 5,332 | 5,936 | 7,396 | 5,416 | 6,168 | 12,536 |
-| rpmalloc | 5,004 | 5,452 | 6,996 | 5,292 | 5,548 | 9,264 |
-| jemalloc | 6,004 | 6,052 | 7,356 | 6,012 | 6,372 | 7,484 |
-| mimalloc | 7,208 | 7,580 | 9,192 | 7,280 | 7,796 | 11,516 |
-| glibc | 4,872 | 5,120 | 5,936 | 4,880 | 5,152 | 8,640 |
-| oneTBB | 5,180 | 5,624 | 6,476 | 5,228 | 5,972 | 9,344 |
-| libumem | 6,596 | 7,092 | 8,716 | 6,672 | 7,504 | 8,748 |
+| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 1.00× / 0.98× | 0.75× / 0.84× | 0.92× / 1.01× |
+| abcmalloc | 0.93× / 1.19× | 0.77× / 0.81× | 0.78× / 0.94× |
+| gperftools TCMalloc | 1.29× / 1.85× | 1.23× / 1.71× | 1.16× / 1.95× |
+| Google TCMalloc | 1.08× / 1.45× | 1.08× / 0.60× | 1.12× / 0.10× |
+| snmalloc | 1.42× / 1.44× | 1.29× / 1.33× | 1.06× / 1.50× |
+| rpmalloc | 1.29× / 1.81× | 1.17× / 1.52× | 1.12× / 0.54× |
+| jemalloc | 1.17× / 0.93× | 1.17× / 0.27× | 1.16× / 0.70× |
+| mimalloc | 0.96× / 1.09× | 1.29× / 1.27× | 0.80× / 0.95× |
+| glibc | 1.29× / 1.32× | 1.29× / 1.00× | 1.24× / 1.50× |
+| oneTBB | 0.79× / 0.91× | 0.66× / 0.66× | 0.67× / 0.62× |
+| libumem | 0.77× / 0.92× | 0.64× / 1.00× | 0.88× / 1.13× |
 
 </details>
 
-###### Worker boot and first writes
+<details>
+<summary>Single Threaded (locking OFF)</summary>
 
-For the local 4 KiB test, each worker allocated 256 objects and wrote the first byte of each one before warmup. The driver recorded the slower worker's time for each phase and summed minor page faults across both workers. The [16 MiB profile](benches/bench_provision.hpp) also prepares 32 slots per small size class at startup.
+| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 1.00× / 1.00× | 0.74× / 0.71× | 0.92× / 0.86× |
+| abcmalloc | 0.96× / 1.17× | 0.76× / 0.67× | 0.73× / 0.95× |
 
-| Allocator | Boot µs | Boot faults | Fill µs | Fill faults | Peak RSS (KiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 13,495.4 | 134 | 1,502.7 | 1,587 | 11,752 |
-| fibmalloc, 16 MiB | 71,201.9 | 9,894 | 44.8 | 1 | 44,452 |
-| abcmalloc | 191.4 | 81 | 1,006.0 | 1,031 | 9,340 |
+</details>
 
-###### One worker
+<details>
+<summary>Two Worker</summary>
 
-The same [hosted benchmark](benches/results/threads-remote.json) ran 65,536 pairs per round on one core. The first three columns show **p50 / p99.9 latency in ticks**. The last three show **worker CPU time in nanoseconds per pair**.
-
-| Allocator | 32 B ticks | Mixed ticks | 4 KiB ticks | 32 B ns | Mixed ns | 4 KiB ns |
+| Peer | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 111 / 357 | 138 / 696 | 141 / 924 | 55.0 | 69.7 | 68.6 |
-| fibmalloc, 16 MiB | 111 / 588 | 156 / 1,110 | 162 / 1,074 | 54.9 | 75.6 | 75.3 |
-| abcmalloc | 129 / 357 | 165 / 717 | 198 / 1,095 | 59.0 | 76.7 | 86.8 |
-| gperftools TCMalloc | 78 / 204 | 84 / 1,131 | 105 / 612 | 43.9 | 51.7 | 54.3 |
-| Google TCMalloc | 99 / 294 | 99 / 1,143 | 117 / 4,779 | 51.7 | 61.2 | 63.4 |
-| snmalloc | 69 / 324 | 90 / 891 | 129 / 639 | 41.6 | 54.5 | 62.3 |
-| rpmalloc | 78 / 225 | 81 / 594 | 108 / 672 | 43.3 | 49.6 | 54.7 |
-| jemalloc | 81 / 519 | 87 / 1,980 | 111 / 717 | 44.3 | 52.8 | 62.3 |
-| mimalloc | 117 / 597 | 84 / 735 | 204 / 861 | 58.2 | 51.8 | 89.5 |
-| glibc | 78 / 282 | 84 / 768 | 189 / 711 | 43.3 | 50.1 | 81.6 |
-| oneTBB | 159 / 648 | 186 / 1,107 | 249 / 1,158 | 71.1 | 87.8 | 112.1 |
-| libumem | 156 / 474 | 183 / 1,512 | 180 / 717 | 70.8 | 88.6 | 79.4 |
+| fibmalloc, 16 MiB | 1.00× / 1.00× | 0.85× / 0.80× | 0.93× / 1.08× | 0.99× / 1.03× | 0.78× / 0.91× | 0.82× / 0.93× |
+| abcmalloc | 0.91× / 1.30× | 0.79× / 0.77× | 0.79× / 1.16× | 1.70× / 0.04× | 0.98× / 0.03× | 0.92× / 0.03× |
+| gperftools TCMalloc | 1.32× / 1.45× | 1.38× / 0.25× | 1.24× / 1.16× | 3.91× / 5.84× | 1.48× / 0.64× | 1.82× / 3.51× |
+| Google TCMalloc | 1.15× / 1.37× | 1.17× / 0.35× | 1.17× / 0.11× | 3.30× / 5.77× | 1.42× / 1.46× | 1.81× / 0.31× |
+| snmalloc | 1.43× / 1.42× | 1.46× / 1.36× | 1.08× / 1.43× | 3.74× / 1.96× | 1.35× / 0.19× | 0.94× / 0.05× |
+| rpmalloc | 1.38× / 2.22× | 1.35× / 1.58× | 1.21× / 0.63× | 3.74× / 4.78× | 0.87× / 1.74× | 1.60× / 0.21× |
+| jemalloc | 1.22× / 1.09× | 1.30× / 0.28× | 1.24× / 0.90× | 3.62× / 5.60× | 1.48× / 0.37× | 1.97× / 2.30× |
+| mimalloc | 0.97× / 1.23× | 1.38× / 1.17× | 0.77× / 0.98× | 0.65× / 0.28× | 0.78× / 0.26× | 1.21× / 0.10× |
+| glibc | 1.32× / 1.65× | 1.40× / 0.82× | 0.79× / 1.00× | 3.71× / 4.61× | 1.42× / 0.30× | 0.17× / 0.01× |
+| oneTBB | 0.78× / 1.08× | 0.69× / 0.73× | 0.69× / 0.77× | 0.96× / 0.29× | 0.77× / 0.24× | 0.29× / 0.64× |
+| libumem | 0.76× / 0.82× | 0.67× / 0.23× | 0.89× / 1.19× | 2.00× / 4.61× | 1.03× / 0.11× | 1.19× / 2.97× |
 
-###### Freestanding results
+</details>
 
-The [static amd64 run](benches/results/threads-native.json) used micron threads and barriers. Only fibmalloc and pinned abcmalloc ran in this configuration. The table shows **worker CPU time in nanoseconds per pair** for the same two-worker tests.
+<details>
+<summary>8 Worker</summary>
+
+| Peer | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 0.90× / 0.41× | 0.78× / 0.56× | 0.77× / 0.66× | 0.79× / 0.77× | 0.73× / 0.72× | 0.71× / 1.04× |
+| abcmalloc | 0.84× / 1.33× | 0.67× / 0.47× | 0.74× / 0.96× | 0.98× / 0.09× | 0.77× / 0.05× | 0.72× / 0.09× |
+| gperftools TCMalloc | 1.33× / 1.33× | 1.25× / 0.15× | 1.30× / 1.29× | 3.06× / 5.59× | 1.60× / 0.27× | 1.93× / 4.81× |
+| Google TCMalloc | 1.08× / 1.32× | 1.08× / 0.30× | 1.16× / 0.09× | 2.48× / 3.53× | 1.52× / 0.99× | 1.79× / 0.38× |
+| snmalloc | 1.38× / 1.55× | 1.30× / 1.64× | 1.09× / 1.31× | 2.82× / 1.46× | 1.43× / 0.17× | 0.86× / 0.07× |
+| rpmalloc | 1.33× / 2.71× | 1.27× / 1.53× | 1.23× / 0.63× | 2.82× / 3.54× | 0.98× / 1.72× | 1.75× / 0.22× |
+| jemalloc | 1.22× / 0.93× | 1.22× / 0.29× | 1.26× / 0.72× | 2.70× / 3.44× | 1.60× / 0.19× | 2.00× / 2.36× |
+| mimalloc | 0.93× / 1.35× | 1.25× / 1.06× | 0.73× / 1.03× | 0.84× / 0.29× | 0.86× / 0.30× | 1.20× / 0.10× |
+| glibc | 1.35× / 1.89× | 1.30× / 0.70× | 0.77× / 1.35× | 2.95× / 3.85× | 1.49× / 0.21× | 0.23× / 0.01× |
+| oneTBB | 0.77× / 1.20× | 0.62× / 0.73× | 0.63× / 0.82× | 0.84× / 0.31× | 0.82× / 0.27× | 0.29× / 0.80× |
+| libumem | 0.68× / 0.84× | 0.60× / 0.20× | 0.81× / 1.20× | 1.48× / 3.42× | 1.05× / 0.06× | 1.25× / 3.54× |
+
+</details>
+
+<details>
+<summary>Freestanding results</summary>
+
+| Peer | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| abcmalloc | 0.90× / 1.88× | 0.76× / 0.78× | 0.75× / 0.97× | 1.27× / 0.05× | 1.01× / 0.04× | 1.10× / 0.02× |
+
+</details>
+
+<!-- /bench:ratios -->
+
+###### CPU and elapsed time
+
+Each group shows **CPU / elapsed time** in nanoseconds per pair, followed by the [paired ratios](#latency-ratios) for the same two metrics. CPU time adds the workers' CPU times. Elapsed time runs from the first worker's start to the last worker's finish and includes time spent off CPU. Both cover batch exchanges and the final drain. The shared host and two-core quota particularly affected waits at the barriers. The worker runs fall below the [runner's](scripts/bench.py) one-million-pair threshold for performance claims.
+
+<!-- bench:timing -->
+
+<details>
+<summary>Single Threaded (with locking)</summary>
+
+| Allocator | 32 B | Mixed | 4 KiB |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 42.0 / 42.2 | 44.3 / 44.5 | 50.3 / 50.4 |
+| fibmalloc, 16 MiB | 42.7 / 42.8 | 53.0 / 53.2 | 54.4 / 54.6 |
+| abcmalloc | 43.7 / 43.8 | 51.4 / 51.5 | 60.6 / 60.8 |
+| gperftools TCMalloc | 33.7 / 33.8 | 37.9 / 38.0 | 44.4 / 44.6 |
+| Google TCMalloc | 37.9 / 38.0 | 42.9 / 43.0 | 47.7 / 47.8 |
+| snmalloc | 32.5 / 32.6 | 37.6 / 37.7 | 47.7 / 47.9 |
+| rpmalloc | 34.0 / 34.1 | 39.7 / 39.8 | 45.4 / 45.6 |
+| jemalloc | 36.3 / 36.5 | 40.1 / 40.2 | 46.6 / 46.8 |
+| mimalloc | 41.7 / 41.8 | 38.4 / 38.5 | 59.0 / 59.2 |
+| glibc | 34.5 / 34.6 | 37.1 / 37.2 | 42.7 / 42.8 |
+| oneTBB | 46.9 / 47.1 | 58.5 / 58.7 | 71.5 / 71.7 |
+| libumem | 48.2 / 48.3 | 56.1 / 56.3 | 54.0 / 54.2 |
+
+**CPU / elapsed time relative to each peer**
+
+| Peer | 32 B | Mixed | 4 KiB |
+| --- | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 0.99× / 0.99× | 0.84× / 0.84× | 0.93× / 0.93× |
+| abcmalloc | 0.97× / 0.97× | 0.86× / 0.86× | 0.84× / 0.84× |
+| gperftools TCMalloc | 1.25× / 1.25× | 1.17× / 1.17× | 1.13× / 1.13× |
+| Google TCMalloc | 1.11× / 1.11× | 1.03× / 1.03× | 1.05× / 1.05× |
+| snmalloc | 1.29× / 1.29× | 1.18× / 1.18× | 1.05× / 1.05× |
+| rpmalloc | 1.24× / 1.24× | 1.12× / 1.11× | 1.11× / 1.11× |
+| jemalloc | 1.16× / 1.16× | 1.10× / 1.10× | 1.08× / 1.08× |
+| mimalloc | 1.01× / 1.01× | 1.15× / 1.15× | 0.85× / 0.85× |
+| glibc | 1.22× / 1.22× | 1.19× / 1.19× | 1.18× / 1.18× |
+| oneTBB | 0.90× / 0.90× | 0.76× / 0.76× | 0.70× / 0.70× |
+| libumem | 0.87× / 0.87× | 0.79× / 0.79× | 0.93× / 0.93× |
+
+</details>
+
+<details>
+<summary>Single Threaded (locking OFF)</summary>
+
+| Allocator | 32 B | Mixed | 4 KiB |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 39.4 / 39.6 | 42.5 / 42.7 | 47.0 / 47.2 |
+| fibmalloc, 16 MiB | 39.6 / 39.7 | 52.3 / 52.5 | 50.4 / 50.6 |
+| abcmalloc | 41.3 / 41.4 | 50.2 / 50.4 | 60.2 / 60.3 |
+
+**CPU / elapsed time relative to each peer**
+
+| Peer | 32 B | Mixed | 4 KiB |
+| --- | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 1.00× / 1.00× | 0.81× / 0.81× | 0.93× / 0.93× |
+| abcmalloc | 0.95× / 0.95× | 0.85× / 0.85× | 0.78× / 0.78× |
+
+</details>
+
+<details>
+<summary>Two Worker</summary>
 
 | Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 53.8 | 63.1 | 67.0 | 140.2 | 225.7 | 325.6 |
-| abcmalloc | 60.7 | 77.5 | 93.0 | 168.7 | 276.1 | 429.3 |
+| **fibmalloc** | 47.3 / 25.4 | 54.2 / 28.6 | 58.2 / 32.2 | 138.7 / 74.5 | 132.9 / 72.1 | 123.1 / 66.3 |
+| fibmalloc, 16 MiB | 46.2 / 25.3 | 61.0 / 34.3 | 63.7 / 36.1 | 133.3 / 72.0 | 151.9 / 79.4 | 143.9 / 79.2 |
+| abcmalloc | 53.9 / 31.7 | 66.4 / 36.1 | 71.0 / 42.9 | 128.4 / 78.8 | 150.3 / 94.3 | 171.5 / 105.6 |
+| gperftools TCMalloc | 39.4 / 22.0 | 46.4 / 25.0 | 50.3 / 26.4 | 44.7 / 23.1 | 82.6 / 44.1 | 56.3 / 28.6 |
+| Google TCMalloc | 45.8 / 26.3 | 51.2 / 29.1 | 54.2 / 29.2 | 54.1 / 28.7 | 84.3 / 43.6 | 65.7 / 34.9 |
+| snmalloc | 38.1 / 21.0 | 43.7 / 24.6 | 56.0 / 31.1 | 46.1 / 24.3 | 105.3 / 56.9 | 193.3 / 121.7 |
+| rpmalloc | 40.6 / 22.6 | 45.4 / 25.2 | 50.5 / 27.2 | 47.7 / 25.6 | 110.4 / 56.7 | 112.5 / 59.1 |
+| jemalloc | 42.0 / 23.2 | 46.5 / 26.1 | 52.4 / 28.6 | 46.7 / 23.7 | 77.1 / 39.7 | 60.7 / 31.0 |
+| mimalloc | 50.5 / 28.7 | 44.4 / 25.1 | 71.6 / 40.3 | 142.5 / 72.8 | 151.3 / 80.4 | 136.5 / 76.2 |
+| glibc | 39.6 / 21.6 | 44.2 / 24.4 | 67.8 / 37.3 | 44.0 / 22.4 | 96.9 / 50.1 | 960.9 / 562.3 |
+| oneTBB | 59.3 / 32.9 | 67.3 / 37.5 | 84.4 / 50.8 | 126.7 / 65.8 | 156.1 / 81.2 | 270.5 / 142.3 |
+| libumem | 60.4 / 31.4 | 69.8 / 40.0 | 64.9 / 40.3 | 67.6 / 35.0 | 116.7 / 64.1 | 81.8 / 41.9 |
 
-Both hosted and freestanding fibmalloc passed the [16-worker allocation and reallocation soaks](benches/results/threads-soaks.json).
+**CPU / elapsed time relative to each peer**
+
+| Peer | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 1.02× / 1.01× | 0.90× / 0.85× | 0.93× / 0.92× | 1.02× / 1.04× | 0.89× / 0.92× | 0.86× / 0.84× |
+| abcmalloc | 0.95× / 0.95× | 0.90× / 0.81× | 0.86× / 0.78× | 1.12× / 0.96× | 0.83× / 0.77× | 0.68× / 0.59× |
+| gperftools TCMalloc | 1.21× / 1.21× | 1.17× / 1.14× | 1.15× / 1.16× | 3.08× / 3.25× | 1.62× / 1.68× | 2.18× / 2.25× |
+| Google TCMalloc | 1.06× / 1.04× | 1.05× / 1.01× | 1.06× / 1.05× | 2.67× / 2.72× | 1.58× / 1.67× | 1.84× / 1.79× |
+| snmalloc | 1.24× / 1.22× | 1.25× / 1.23× | 1.05× / 1.05× | 2.94× / 3.05× | 1.24× / 1.32× | 0.63× / 0.52× |
+| rpmalloc | 1.19× / 1.15× | 1.20× / 1.15× | 1.15× / 1.11× | 2.87× / 2.91× | 1.15× / 1.32× | 1.09× / 1.12× |
+| jemalloc | 1.16× / 1.13× | 1.18× / 1.13× | 1.10× / 1.10× | 2.97× / 3.09× | 1.72× / 1.83× | 2.05× / 2.01× |
+| mimalloc | 0.97× / 0.95× | 1.22× / 1.18× | 0.84× / 0.83× | 0.98× / 1.03× | 0.83× / 0.89× | 0.90× / 0.87× |
+| glibc | 1.19× / 1.22× | 1.25× / 1.21× | 0.83× / 0.81× | 3.12× / 3.28× | 1.38× / 1.47× | 0.13× / 0.12× |
+| oneTBB | 0.86× / 0.85× | 0.81× / 0.77× | 0.71× / 0.66× | 1.11× / 1.15× | 0.88× / 0.91× | 0.46× / 0.44× |
+| libumem | 0.85× / 0.84× | 0.78× / 0.72× | 0.92× / 0.84× | 2.14× / 2.23× | 1.14× / 1.12× | 1.44× / 1.45× |
+
+</details>
+
+<details>
+<summary>8 Worker</summary>
+
+| Allocator | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 54.5 / 8.3 | 60.9 / 8.7 | 67.4 / 10.0 | 147.9 / 24.3 | 152.6 / 22.3 | 164.2 / 27.2 |
+| fibmalloc, 16 MiB | 78.5 / 18.5 | 82.5 / 16.7 | 98.2 / 17.1 | 180.6 / 38.4 | 198.3 / 36.3 | 232.0 / 40.6 |
+| abcmalloc | 64.8 / 10.4 | 88.0 / 16.5 | 82.7 / 16.5 | 186.2 / 31.1 | 234.0 / 38.4 | 243.4 / 40.3 |
+| gperftools TCMalloc | 46.9 / 7.2 | 57.7 / 8.7 | 55.2 / 8.8 | 61.5 / 8.9 | 110.3 / 17.1 | 77.9 / 10.8 |
+| Google TCMalloc | 54.7 / 7.8 | 61.4 / 8.8 | 67.5 / 9.3 | 74.8 / 11.8 | 101.9 / 15.2 | 93.0 / 15.2 |
+| snmalloc | 45.4 / 6.7 | 52.2 / 7.4 | 64.3 / 9.3 | 64.4 / 9.3 | 128.3 / 19.1 | 250.9 / 68.1 |
+| rpmalloc | 44.5 / 7.0 | 52.1 / 7.8 | 59.5 / 9.1 | 66.5 / 10.5 | 126.6 / 18.3 | 144.3 / 22.0 |
+| jemalloc | 48.9 / 7.7 | 54.9 / 8.5 | 60.7 / 8.7 | 64.3 / 8.8 | 101.8 / 16.3 | 80.4 / 11.2 |
+| mimalloc | 58.2 / 8.7 | 53.0 / 7.8 | 83.8 / 11.7 | 152.0 / 21.2 | 173.9 / 25.8 | 171.0 / 26.6 |
+| glibc | 44.1 / 6.3 | 51.0 / 7.4 | 82.3 / 11.4 | 62.4 / 8.9 | 131.6 / 20.0 | 1,294.5 / 362.0 |
+| oneTBB | 67.3 / 10.5 | 81.1 / 11.8 | 102.8 / 14.9 | 149.2 / 22.1 | 174.6 / 27.2 | 337.1 / 64.8 |
+| libumem | 75.0 / 12.0 | 87.8 / 13.0 | 77.5 / 12.5 | 98.0 / 15.4 | 151.6 / 30.2 | 103.8 / 19.2 |
+
+**CPU / elapsed time relative to each peer**
+
+| Peer | Local 32 B | Local mixed | Local 4 KiB | Swap 32 B | Swap mixed | Swap 4 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | 0.69× / 0.43× | 0.74× / 0.49× | 0.71× / 0.56× | 0.81× / 0.70× | 0.77× / 0.63× | 0.76× / 0.70× |
+| abcmalloc | 0.86× / 0.71× | 0.70× / 0.58× | 0.78× / 0.61× | 0.79× / 0.82× | 0.67× / 0.58× | 0.72× / 0.79× |
+| gperftools TCMalloc | 1.17× / 1.26× | 1.04× / 1.04× | 1.20× / 1.03× | 2.48× / 2.76× | 1.37× / 1.26× | 2.09× / 2.38× |
+| Google TCMalloc | 1.01× / 1.08× | 0.99× / 0.98× | 1.02× / 1.01× | 1.97× / 2.33× | 1.48× / 1.45× | 1.82× / 1.91× |
+| snmalloc | 1.23× / 1.26× | 1.17× / 1.21× | 1.06× / 1.05× | 2.28× / 2.67× | 1.20× / 1.19× | 0.65× / 0.46× |
+| rpmalloc | 1.21× / 1.20× | 1.16× / 1.17× | 1.12× / 1.08× | 2.30× / 2.33× | 1.20× / 1.24× | 1.22× / 1.21× |
+| jemalloc | 1.10× / 1.12× | 1.11× / 1.09× | 1.11× / 1.08× | 2.33× / 2.82× | 1.47× / 1.27× | 2.05× / 2.32× |
+| mimalloc | 0.94× / 1.03× | 1.15× / 1.08× | 0.78× / 0.79× | 0.99× / 1.16× | 0.88× / 0.85× | 1.01× / 1.06× |
+| glibc | 1.23× / 1.21× | 1.17× / 1.18× | 0.84× / 0.89× | 2.37× / 2.82× | 1.18× / 1.08× | 0.14× / 0.07× |
+| oneTBB | 0.81× / 0.78× | 0.74× / 0.74× | 0.66× / 0.67× | 1.02× / 1.18× | 0.87× / 0.85× | 0.46× / 0.46× |
+| libumem | 0.73× / 0.69× | 0.69× / 0.63× | 0.88× / 0.80× | 1.53× / 1.65× | 1.00× / 0.71× | 1.59× / 1.71× |
+
+</details>
+
+<!-- /bench:timing -->
+
+###### Worker boot and first writes
+
+For the local 4 KiB test, **boot** measures arena setup, including any [provisioning](#provisioning-a-worker). **Fill** measures the first 256 allocations and first-byte writes per worker, before warmup. Each phase reports the slowest worker's time and the total minor page faults. Peak RSS covers the whole process, including the benchmark's storage.
+
+<!-- bench:boot -->
+
+| Workers | Allocator | Boot µs | Boot faults | Fill µs | Fill faults | Peak RSS (KiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1, locking on | **fibmalloc** | 72.4 | 37 | 885.8 | 746 | 7,512 |
+| 1, locking on | fibmalloc, 16 MiB | 4,279.2 | 4,950 | 21.5 | 0 | 24,192 |
+| 1, locking on | abcmalloc | 100.5 | 44 | 674.8 | 515 | 6,664 |
+| 1, locking off | **fibmalloc** | 60.9 | 35 | 880.9 | 746 | 7,484 |
+| 1, locking off | fibmalloc, 16 MiB | 4,270.9 | 4,948 | 21.0 | 0 | 24,176 |
+| 1, locking off | abcmalloc | 104.3 | 45 | 669.8 | 515 | 6,604 |
+| 2 | **fibmalloc** | 119.8 | 73 | 1,150.2 | 1,493 | 11,104 |
+| 2 | fibmalloc, 16 MiB | 8,749.2 | 9,898 | 28.2 | 1 | 44,448 |
+| 2 | abcmalloc | 174.7 | 88 | 952.7 | 1,031 | 9,336 |
+| 8 | **fibmalloc** | 487.1 | 274 | 3,476.9 | 5,972 | 29,768 |
+| 8 | fibmalloc, 16 MiB | 44,810.3 | 39,570 | 68.3 | 4 | 163,124 |
+| 8 | abcmalloc | 643.8 | 329 | 1,358.3 | 4,124 | 22,616 |
+
+<!-- /bench:boot -->
+
+The full tables include p50, p99.9, CPU and elapsed time, peak and retained RSS, and startup costs for every allocator.
+
+[Single-threaded results](benches/results/single.bbench) · [Two-worker results](benches/results/workers-2.bbench) · [Eight-worker results](benches/results/workers-8.bbench)
+
+###### Freestanding results
+
+The [static amd64 comparison](benches/results/workers-native.json) uses two micron threads and a micron barrier. These cells show **p50 / p99.9 latency in nanoseconds** using the same local and swap tests.
+
+<!-- bench:native -->
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 35 / 80 | 35 / 84 | 44 / 108 | 85 / 507 | 91 / 413 | 72 / 371 |
+| abcmalloc | 39 / 43 | 45 / 108 | 59 / 120 | 67 / 10,619 | 92 / 9,894 | 66 / 19,439 |
+
+<!-- /bench:native -->
 
 ###### Reproduce the results
 
-The 24 December 2026 runs used the allocator headers at `c9dc2de`, GCC 16.2.1 and CPUs 15 and 14. The runner rotated allocator order and used the same seed for every allocator in a round. Fibmalloc and abcmalloc called the inline C++ API. The runner verified `malloc` and `free` for the nine external libraries. Google TCMalloc used per-CPU caching.
+<!-- bench:host -->
 
-With the [comparison providers](#comparison-providers) installed, build the provisioned driver first, then include it in the hosted comparison. Choose two separate physical cores if these CPU numbers are unavailable.
+The 24 December 2026 measurements used Intel Core i7-5960X CPU @ 3.00GHz and `g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`. The eight workers used logical CPUs 15, 14, 13, 12, 11, 10, 9, 8. The smaller runs used the first one or two of these CPUs. All fibmalloc builds used the same [headers](src) (SHA-256 prefix `41436ce81d1d`). Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad) used their inline C++ APIs. The runner verified the `malloc` and `free` bindings for all nine external allocators.
+
+<!-- /bench:host -->
+
+The single-threaded driver checks the locking mode at compile time. For abcmalloc the [runner](scripts/bench.py) generates a configuration header that sets `__default_multithread_safe` to `false`. Fibmalloc accepts `-DMICRON_ABC_SINGLE_THREADED` directly.
+
+Install the [comparison providers](#comparison-providers) and build their libraries with `ninja build_vs`. On an amd64 host with at least eight available logical CPUs, run the following command from the repository root.
 
 ```sh
-scripts/guarded.sh env GLIBC_TUNABLES=glibc.pthread.rseq=0 python3 scripts/run_vs.py threads \
-  --hpc --quick --allocator abc --thread-trace dual-32 --cpu 15 --other-cpu 14
-
-scripts/guarded.sh env GLIBC_TUNABLES=glibc.pthread.rseq=0 python3 scripts/run_vs.py threads \
-  --exe 'fibmalloc (16 MiB)' bin/vs/fib_threads-fib-hpc \
-  --allocator abc --allocator jemalloc --allocator mimalloc --allocator rpmalloc \
-  --allocator snmalloc --allocator tcmalloc --allocator libumem --allocator glibc \
-  --allocator gperftools --allocator tbbmalloc --cpu 15 --other-cpu 14 \
-  --pairs 7 --samples 65536 --first-seed 902314 --save repeat-hosted
-
-scripts/guarded.sh python3 scripts/run_vs.py threads --freestanding \
-  --allocator abc --cpu 15 --other-cpu 14 \
-  --pairs 7 --samples 65536 --first-seed 902314 --save repeat-native
+python3 scripts/rebake_benches.py
 ```
 
-[Archived cycle counts](benches/results/unaligned/README.md#cycles-and-retired-instructions) · [Archived size and memory graphs](benches/results/unaligned/README.md#size-sweep)
+The [script](scripts/rebake_benches.py) rebuilds the drivers, runs each group under the small benchmark guard, and checks the paired samples before replacing the captures, charts and README tables. It sets `GLIBC_TUNABLES=glibc.pthread.rseq=0` for Google TCMalloc's per-CPU caches. Each round uses the same seed across allocators and rotates their order. Add `--cpu 15 --other-cpu 14` to select the first two CPUs explicitly. Use `--render-only` to rebuild the reports from the saved measurements without running the benchmarks.
+
+[Single-threaded rounds](benches/results/single.json) · [Two-worker rounds](benches/results/workers-2.json) · [Eight-worker rounds](benches/results/workers-8.json) · [Freestanding rounds](benches/results/workers-native.json)
 
 ##### Testing & validation
 
@@ -554,10 +806,14 @@ Run the following targets from the repository root. The standalone build and its
 | `ninja soak` | Four long soaks at 65,536,000 operations each, including all ten random seeds and both 16-worker tests |
 | `ninja abcmalloc_tests` | Original standalone core, rigor and Doctor target groups. The single-thread soak uses the operation cap |
 | `ninja cross` | Original ARMv7 and AArch64 matrix, Fibonacci oracles, slot batches and inspection offsets under QEMU |
-| `ninja freestanding` | Static executables using micron startup on amd64, i386, ARMv7 and AArch64, plus two native amd64 threading runs |
+| `ninja freestanding` | Static executables using micron startup on amd64, i386, ARMv7 and AArch64, including single-threaded builds and two native amd64 threading runs |
 | `ninja bench` | Regular local benchmarks |
+| `ninja rebake_benches` | Rebuild and rerun every published comparison and refresh the README and charts |
+| `ninja bench_bitmap` | Profile bitmap retrieval and generate stack reports and disassembly |
 | `ninja bench_vs` | Matched comparisons with available peers |
-| `ninja bench_threads`, `ninja bench_threads_vs` | Worker scaling and remote handoffs locally or against pinned abcmalloc |
+| `ninja bench_single`, `ninja bench_single_vs` | Main-thread allocation with and without locking, locally or with the available peers |
+| `ninja bench_threads`, `ninja bench_threads_vs` | One- and two-worker traces locally or with the available peers |
+| `ninja bench_eight`, `ninja bench_eight_vs` | Eight workers freeing locally and exchanging batches, locally or with the available peers |
 | `ninja bench_threads_freestanding` | The same nine traces with native amd64 micron threads and static startup |
 | `ninja build_vs` | Build all six local allocator checkouts without running benchmarks |
 | `ninja bench_allocations`, `ninja bench_allocations_vs` | Local or comparison allocation profiles |

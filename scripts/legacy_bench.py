@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from bench import process_env
+from bench import process_env, single_thread_flags
 from prepare import BIN, ROOT, prepare, reference
 
 
@@ -81,17 +81,10 @@ def legacy(suite):
                 )
             )
         out = BIN / ("vs" if args.comparison else "benches") / "legacy" / backend
-        single = out / "single_thread.hpp"
         if not args.no_build:
             out.mkdir(parents=True, exist_ok=True)
             base = prepare(backend)
-            config = (source / "src/config_amd64.hpp").read_text()
-            gate = "#if defined(__micron_freestanding) && !defined(MICRON_ABC_MT)"
-            if config.count(gate) != 1:
-                raise ValueError(f"{backend}: missing threading configuration")
-            single.write_text(
-                config.replace(gate, "#if defined(MICRON_ABC_SINGLE_THREADED)")
-            )
+            single = single_thread_flags(backend, out)
         for src in sources:
             exe = out / src.stem
             if not args.no_build:
@@ -108,10 +101,7 @@ def legacy(suite):
                     "-fno-lto",
                 ]
                 if not src.stem.endswith("_mt_bench"):
-                    flags += [
-                        "-DMICRON_ABC_SINGLE_THREADED",
-                        f'-DABCMALLOC_CONFIG_HEADER="{single}"',
-                    ]
+                    flags += single
                 libs = ["-pthread"]
                 if "pathways" in src.stem:
                     libs += [

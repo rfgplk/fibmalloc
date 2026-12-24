@@ -1,0 +1,148 @@
+=== fibmalloc comparison ===
+
+[worker pairs, percentiles in ticks unless marked ns]
+op                      impl                                    N         p50         p99       p99.9      p50 ns    p99.9 ns       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc                         1000000          81         111         150       27.00       50.00       42.18       42.05       23.71        4516        4388
+solo-32                 fibmalloc (16 MiB)                1000000          81         147         174       27.00       58.00       42.83       42.70       23.35       24176       24048
+solo-32                 abcmalloc                         1000000          87          96         132       29.00       44.00       43.78       43.65       22.84        4604        4476
+solo-32                 jemalloc                          1000000          69         108         165       23.00       55.00       36.47       36.34       27.42        5172        5040
+solo-32                 mimalloc                          1000000          84         120         135       28.00       45.00       41.83       41.68       23.91        6644        6516
+solo-32                 rpmalloc                          1000000          63          69          84       21.00       28.00       34.15       34.01       29.28        4464        4400
+solo-32                 snmalloc                          1000000          57          78         102       19.00       34.00       32.62       32.48       30.66        4720        4592
+solo-32                 tcmalloc                          1000000          75          75         105       25.00       35.00       37.97       37.85       26.33        7660        7592
+solo-32                 libumem                           1000000         105         129         174       35.00       58.00       48.32       48.16       20.69        6076        6004
+solo-32                 glibc                             1000000          63          72         111       21.00       37.00       34.60       34.48       28.90        4348        4220
+solo-32                 gperftools                        1000000          63          66          84       21.00       28.00       33.78       33.67       29.60        8476        8348
+solo-32                 tbbmalloc                         1000000         102         156         165       34.00       55.00       47.08       46.90       21.24        4668        4664
+solo-32                 fibmalloc (locks off)             1000000          78          84         126       26.00       42.00       39.56       39.42       25.28        4504        4376
+solo-32                 fibmalloc (16 MiB, locks off)     1000000          78          87         126       26.00       42.00       39.73       39.60       25.17       24148       24020
+solo-32                 abcmalloc (locks off)             1000000          81          84         108       27.00       36.00       41.44       41.31       24.13        4608        4480
+solo-mixed              fibmalloc                         1000000          81         147         183       27.00       61.00       44.46       44.30       22.49        5228        5100
+solo-mixed              fibmalloc (16 MiB)                1000000         108         177         222       36.00       74.00       53.22       53.05       18.79       24196       24068
+solo-mixed              abcmalloc                         1000000         105         147         222       35.00       74.00       51.55       51.41       19.40        4748        4620
+solo-mixed              jemalloc                          1000000          69         156         684       23.00      228.01       40.23       40.10       24.86        5416        5288
+solo-mixed              mimalloc                          1000000          63         120         147       21.00       49.00       38.52       38.37       25.96        6648        6520
+solo-mixed              rpmalloc                          1000000          69         102         120       23.00       40.00       39.82       39.69       25.11        4720        4656
+solo-mixed              snmalloc                          1000000          63         108         135       21.00       45.00       37.73       37.58       26.50        5024        4896
+solo-mixed              tcmalloc                          1000000          75         237         303       25.00      101.00       43.03       42.87       23.24        7896        7828
+solo-mixed              libumem                           1000000         126         144         183       42.00       61.00       56.29       56.10       17.76        6288        6220
+solo-mixed              glibc                             1000000          63          93         186       21.00       62.00       37.24       37.11       26.86        4520        4392
+solo-mixed              gperftools                        1000000          66          78         105       22.00       35.00       37.98       37.86       26.33        8732        8604
+solo-mixed              tbbmalloc                         1000000         123         192         279       41.00       93.00       58.66       58.49       17.05        4888        4888
+solo-mixed              fibmalloc (locks off)             1000000          78         126         144       26.00       48.00       42.65       42.50       23.45        5164        5036
+solo-mixed              fibmalloc (16 MiB, locks off)     1000000         105         177         204       35.00       68.00       52.50       52.31       19.05       24156       24028
+solo-mixed              abcmalloc (locks off)             1000000         102         129         219       34.00       73.00       50.40       50.25       19.84        4756        4628
+solo-4k                 fibmalloc                         1000000         108         171         234       36.00       78.00       50.40       50.27       19.84        7512        7384
+solo-4k                 fibmalloc (16 MiB)                1000000         117         210         228       39.00       76.00       54.57       54.39       18.32       24192       24064
+solo-4k                 abcmalloc                         1000000         138         183         231       46.00       77.00       60.81       60.58       16.45        6664        6536
+solo-4k                 jemalloc                          1000000          93         222         345       31.00      115.00       46.76       46.61       21.39        6284        6156
+solo-4k                 mimalloc                          1000000         135         183         234       45.00       78.00       59.22       59.04       16.89        6660        6532
+solo-4k                 rpmalloc                          1000000          96         111         435       32.00      145.00       45.57       45.41       21.94        5440        5376
+solo-4k                 snmalloc                          1000000         102         132         153       34.00       51.00       47.87       47.73       20.89        5740        5612
+solo-4k                 tcmalloc                          1000000          96         117        2250       32.00      750.02       47.82       47.67       20.91        8704        8636
+solo-4k                 libumem                           1000000         123         144         207       41.00       69.00       54.22       54.01       18.45        7080        7012
+solo-4k                 glibc                             1000000          87         114         150       29.00       50.00       42.80       42.68       23.37        4900        4332
+solo-4k                 gperftools                        1000000          93         105         120       31.00       40.00       44.57       44.44       22.44        9564        9436
+solo-4k                 tbbmalloc                         1000000         162         264         339       54.00      113.00       71.68       71.48       13.95        5692        5688
+solo-4k                 fibmalloc (locks off)             1000000          99         150         183       33.00       61.00       47.17       47.02       21.20        7484        7356
+solo-4k                 fibmalloc (16 MiB, locks off)     1000000         108         168         213       36.00       71.00       50.58       50.41       19.77       24176       24048
+solo-4k                 abcmalloc (locks off)             1000000         135         150         189       45.00       63.00       60.34       60.15       16.57        6604        6476
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                                    N     boot us  boot faults     cold us  cold faults
+-------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc                             256       68.95           37        3.24            0
+solo-32                 fibmalloc (16 MiB)                    256     4314.07         4950        2.81            0
+solo-32                 abcmalloc                             256      101.00           44       13.01            6
+solo-32                 jemalloc                              256        0.04            1       12.87            4
+solo-32                 mimalloc                              256        0.04            1        2.81            0
+solo-32                 rpmalloc                              256        0.05            3       21.23            4
+solo-32                 snmalloc                              256        0.03            1        1.56            0
+solo-32                 tcmalloc                              256        0.03            1       17.77            7
+solo-32                 libumem                               256        0.05            3     1179.83          215
+solo-32                 glibc                                 256        0.05            3        7.57            3
+solo-32                 gperftools                            256        0.04            3        7.03            2
+solo-32                 tbbmalloc                             256        0.04            3        6.10            2
+solo-32                 fibmalloc (locks off)                 256       62.99           35        2.85            0
+solo-32                 fibmalloc (16 MiB, locks off)         256     4295.89         4948        2.19            0
+solo-32                 abcmalloc (locks off)                 256      102.44           45       12.03            6
+solo-mixed              fibmalloc                             256       70.52           37       80.98           70
+solo-mixed              fibmalloc (16 MiB)                    256     4307.25         4950        4.62            0
+solo-mixed              abcmalloc                             256      102.54           44       32.29           20
+solo-mixed              jemalloc                              256        0.04            1       68.47           38
+solo-mixed              mimalloc                              256        0.04            1        5.78            0
+solo-mixed              rpmalloc                              256        0.04            3       67.05           36
+solo-mixed              snmalloc                              256        0.03            1       85.86           64
+solo-mixed              tcmalloc                              256        0.03            1       52.71           31
+solo-mixed              libumem                               256        0.03            3     1412.68          249
+solo-mixed              glibc                                 256        0.04            3       25.80           16
+solo-mixed              gperftools                            256        0.04            3       85.05           50
+solo-mixed              tbbmalloc                             256        0.05            3       62.51           41
+solo-mixed              fibmalloc (locks off)                 256       64.54           35       79.80           70
+solo-mixed              fibmalloc (16 MiB, locks off)         256     4336.67         4948        4.24            0
+solo-mixed              abcmalloc (locks off)                 256      103.89           45       32.13           20
+solo-4k                 fibmalloc                             256       72.44           37      885.77          746
+solo-4k                 fibmalloc (16 MiB)                    256     4279.22         4950       21.52            0
+solo-4k                 abcmalloc                             256      100.49           44      674.83          515
+solo-4k                 jemalloc                              256        0.04            1      453.15          274
+solo-4k                 mimalloc                              256        0.03            1       11.04            0
+solo-4k                 rpmalloc                              256        0.04            3      355.64          258
+solo-4k                 snmalloc                              256        0.03            1      338.65          257
+solo-4k                 tcmalloc                              256        0.03            1      378.95          262
+solo-4k                 libumem                               256        0.05            3     1589.39          465
+solo-4k                 glibc                                 256        0.04            3      344.67          257
+solo-4k                 gperftools                            256        0.05            3      395.91          257
+solo-4k                 tbbmalloc                             256        0.04            3      346.90          257
+solo-4k                 fibmalloc (locks off)                 256       60.93           35      880.92          746
+solo-4k                 fibmalloc (16 MiB, locks off)         256     4270.86         4948       21.02            0
+solo-4k                 abcmalloc (locks off)                 256      104.31           45      669.77          515
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                         N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc (16 MiB)           7        1.00        0.98        0.99        0.19        0.99
+solo-32                 abcmalloc                    7        0.93        1.19        0.97        0.98        0.97
+solo-32                 jemalloc                     7        1.17        0.93        1.16        0.87        1.16
+solo-32                 mimalloc                     7        0.96        1.09        1.01        0.68        1.01
+solo-32                 rpmalloc                     7        1.29        1.81        1.24        1.01        1.24
+solo-32                 snmalloc                     7        1.42        1.44        1.29        0.96        1.29
+solo-32                 tcmalloc                     7        1.08        1.45        1.11        0.59        1.11
+solo-32                 libumem                      7        0.77        0.92        0.87        0.74        0.87
+solo-32                 glibc                        7        1.29        1.32        1.22        1.04        1.22
+solo-32                 gperftools                   7        1.29        1.85        1.25        0.53        1.25
+solo-32                 tbbmalloc                    7        0.79        0.91        0.90        0.97        0.90
+solo-mixed              fibmalloc (16 MiB)           7        0.75        0.84        0.84        0.22        0.84
+solo-mixed              abcmalloc                    7        0.77        0.81        0.86        1.10        0.86
+solo-mixed              jemalloc                     7        1.17        0.27        1.10        0.97        1.10
+solo-mixed              mimalloc                     7        1.29        1.27        1.15        0.79        1.15
+solo-mixed              rpmalloc                     7        1.17        1.52        1.11        1.11        1.12
+solo-mixed              snmalloc                     7        1.29        1.33        1.18        1.04        1.18
+solo-mixed              tcmalloc                     7        1.08        0.60        1.03        0.66        1.03
+solo-mixed              libumem                      7        0.64        1.00        0.79        0.83        0.79
+solo-mixed              glibc                        7        1.29        1.00        1.19        1.16        1.19
+solo-mixed              gperftools                   7        1.23        1.71        1.17        0.60        1.17
+solo-mixed              tbbmalloc                    7        0.66        0.66        0.76        1.08        0.76
+solo-4k                 fibmalloc (16 MiB)           7        0.92        1.01        0.93        0.31        0.93
+solo-4k                 abcmalloc                    7        0.78        0.94        0.84        1.13        0.84
+solo-4k                 jemalloc                     7        1.16        0.70        1.08        1.20        1.08
+solo-4k                 mimalloc                     7        0.80        0.95        0.85        1.13        0.85
+solo-4k                 rpmalloc                     7        1.12        0.54        1.11        1.38        1.11
+solo-4k                 snmalloc                     7        1.06        1.50        1.05        1.31        1.05
+solo-4k                 tcmalloc                     7        1.12        0.10        1.05        0.86        1.05
+solo-4k                 libumem                      7        0.88        1.13        0.93        1.06        0.93
+solo-4k                 glibc                        7        1.24        1.50        1.18        1.54        1.18
+solo-4k                 gperftools                   7        1.16        1.95        1.13        0.79        1.13
+solo-4k                 tbbmalloc                    7        0.67        0.62        0.70        1.32        0.70
+
+[median paired ratios, fibmalloc (locks off) / peer, N in pairs]
+op                      impl                                    N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+-----------------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc (16 MiB, locks off)           7        1.00        1.00        1.00        0.19        1.00
+solo-32                 abcmalloc (locks off)                   7        0.96        1.17        0.95        0.98        0.95
+solo-mixed              fibmalloc (16 MiB, locks off)           7        0.74        0.71        0.81        0.21        0.81
+solo-mixed              abcmalloc (locks off)                   7        0.76        0.67        0.85        1.09        0.85
+solo-4k                 fibmalloc (16 MiB, locks off)           7        0.92        0.86        0.93        0.31        0.93
+solo-4k                 abcmalloc (locks off)                   7        0.73        0.95        0.78        1.13        0.78
+
+=== done ===

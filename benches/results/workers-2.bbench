@@ -1,0 +1,225 @@
+=== fibmalloc comparison ===
+
+[worker pairs, percentiles in ticks unless marked ns]
+op                      impl                         N         p50         p99       p99.9      p50 ns    p99.9 ns       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+dual-32                 fibmalloc                65536          93         150         228       31.00       76.00       25.41       47.26       39.36        5140        5076
+dual-32                 fibmalloc (16 MiB)       65536          93         159         240       31.00       80.00       25.27       46.24       39.58       44448       44384
+dual-32                 abcmalloc                65536         105         134         174       35.00       58.00       31.66       53.87       31.59        5268        5204
+dual-32                 jemalloc                 65536          78          99         249       26.00       83.00       23.24       41.96       43.03        5996        5932
+dual-32                 mimalloc                 65536          96         135         183       32.00       61.00       28.68       50.53       34.87        7196        7132
+dual-32                 rpmalloc                 65536          69          90         105       23.00       35.00       22.65       40.61       44.15        5004        4940
+dual-32                 snmalloc                 65536          66          93         153       22.00       51.00       21.00       38.05       47.61        5324        5260
+dual-32                 tcmalloc                 65536          81         114         171       27.00       57.00       26.34       45.78       37.96        8180        8112
+dual-32                 libumem                  65536         126         222         291       42.00       97.00       31.45       60.41       31.80        6652        6580
+dual-32                 glibc                    65536          72         111         138       24.00       46.00       21.64       39.59       46.21        4868        4804
+dual-32                 gperftools               65536          72         129         162       24.00       54.00       21.98       39.42       45.50        9012        8948
+dual-32                 tbbmalloc                65536         126         156         225       42.00       75.00       32.88       59.29       30.41        5148        5148
+swap-32                 fibmalloc                65536         258        1119        1497       86.00      499.02       74.48      138.66       13.43        5208        5144
+swap-32                 fibmalloc (16 MiB)       65536         243        1101        1464       81.00      488.02       72.04      133.30       13.88       44460       44396
+swap-32                 abcmalloc                65536         152        1035       35151       50.67    11717.47       78.80      128.40       12.69        5456        5392
+swap-32                 jemalloc                 65536          75         135         261       25.00       87.00       23.71       46.68       42.17        5932        5868
+swap-32                 mimalloc                 65536         378         561        5394      126.01     1798.07       72.84      142.52       13.73        7228        7164
+swap-32                 rpmalloc                 65536          69         147         288       23.00       96.00       25.64       47.69       39.01        5260        5196
+swap-32                 snmalloc                 65536          69         165         774       23.00      258.01       24.28       46.15       41.19        5388        5324
+swap-32                 tcmalloc                 65536          81         168         276       27.00       92.00       28.72       54.07       34.82        8172        8104
+swap-32                 libumem                  65536         129         243         330       43.00      110.00       35.01       67.56       28.56        6648        6576
+swap-32                 glibc                    65536          69         141         327       23.00      109.00       22.38       44.02       44.69        4864        4800
+swap-32                 gperftools               65536          69         153         246       23.00       82.00       23.05       44.70       43.38        9008        8944
+swap-32                 tbbmalloc                65536         270         582        4734       90.00     1578.06       65.78      126.72       15.20        5176        5172
+dual-mixed              fibmalloc                65536         105         186         237       35.00       79.00       28.63       54.25       34.93        6392        6328
+dual-mixed              fibmalloc (16 MiB)       65536         123         228         297       41.00       99.00       34.30       60.96       29.15       44452       44388
+dual-mixed              abcmalloc                65536         138         294         417       46.00      139.01       36.05       66.36       27.74        5548        5484
+dual-mixed              jemalloc                 65536          75         159         873       25.00      291.01       26.05       46.51       38.39        6028        5964
+dual-mixed              mimalloc                 65536          72         150         180       24.00       60.00       25.13       44.37       39.79        7560        7496
+dual-mixed              rpmalloc                 65536          75         126         156       25.00       52.00       25.23       45.38       39.64        5420        5356
+dual-mixed              snmalloc                 65536          72         132         174       24.00       58.00       24.61       43.70       40.63        5924        5860
+dual-mixed              tcmalloc                 65536          84         438         669       28.00      223.01       29.10       51.23       34.36        8496        8428
+dual-mixed              libumem                  65536         144         240         963       48.00      321.01       39.99       69.84       25.01        7100        7028
+dual-mixed              glibc                    65536          72         114         294       24.00       98.00       24.38       44.22       41.03        5116        5052
+dual-mixed              gperftools               65536          72         162        1002       24.00      334.01       24.98       46.40       40.03        9368        9304
+dual-mixed              tbbmalloc                65536         144         228         318       48.00      106.00       37.55       67.34       26.63        5500        5500
+swap-mixed              fibmalloc                65536         222         855        1192       74.00      397.35       72.09      132.87       13.87        6828        6764
+swap-mixed              fibmalloc (16 MiB)       65536         276         978        1305       92.00      435.02       79.41      151.93       12.59       44460       44396
+swap-mixed              abcmalloc                65536         210         993       42168       70.00    14056.56       94.28      150.33       10.61        5688        5624
+swap-mixed              jemalloc                 65536         150         240        3240       50.00     1080.04       39.66       77.09       25.21        6200        6136
+swap-mixed              mimalloc                 65536         270        2865        4503       90.00     1501.06       80.36      151.29       12.44        7680        7616
+swap-mixed              rpmalloc                 65536         249         512         675       83.00      225.01       56.68      110.44       17.64        5444        5380
+swap-mixed              snmalloc                 65536         156        2844        6348       52.00     2116.08       56.93      105.34       17.57        6028        5964
+swap-mixed              tcmalloc                 65536         156         512         816       52.00      272.01       43.58       84.27       22.95        8536        8468
+swap-mixed              libumem                  65536         220         981       10794       73.34     3598.14       64.13      116.69       15.59        7480        7408
+swap-mixed              glibc                    65536         156         951        3768       52.00     1256.05       50.11       96.93       19.96        5144        5080
+swap-mixed              gperftools               65536         150         276        1920       50.00      640.03       44.13       82.60       22.66        9660        9596
+swap-mixed              tbbmalloc                65536         297        2904        4842       99.00     1614.06       81.17      156.09       12.32        5832        5828
+dual-4k                 fibmalloc                65536         126         212         342       42.00      114.00       32.20       58.24       31.06       11104       11040
+dual-4k                 fibmalloc (16 MiB)       65536         135         236         339       45.00      113.00       36.08       63.74       27.72       44448       44384
+dual-4k                 abcmalloc                65536         168         207         294       56.00       98.00       42.91       71.04       23.30        9336        9272
+dual-4k                 jemalloc                 65536          99         300         312       33.00      104.00       28.62       52.42       34.95        7296        6004
+dual-4k                 mimalloc                 65536         172         198         260       57.34       86.67       40.27       71.60       24.83        9224        9160
+dual-4k                 rpmalloc                 65536         102         136         558       34.00      186.01       27.23       50.47       36.73        7036        6972
+dual-4k                 snmalloc                 65536         120         171         228       40.00       76.00       31.12       56.03       32.13        7332        7268
+dual-4k                 tcmalloc                 65536         105         132        3159       35.00     1053.04       29.16       54.18       34.29       10272       10208
+dual-4k                 libumem                  65536         141         201         267       47.00       89.00       40.30       64.86       24.81        8720        8648
+dual-4k                 glibc                    65536         156         222         288       52.00       96.00       37.28       67.77       26.82        6004        5040
+dual-4k                 gperftools               65536         102         132         453       34.00      151.01       26.44       50.25       37.82       11232       11168
+dual-4k                 tbbmalloc                65536         192         300         424       64.00      141.34       50.81       84.37       19.68        6608        5856
+swap-4k                 fibmalloc                65536         195         777        1143       65.00      381.02       66.34      123.09       15.07       12236       12172
+swap-4k                 fibmalloc (16 MiB)       65536         249         906        1216       83.00      405.35       79.20      143.94       12.63       44460       44396
+swap-4k                 abcmalloc                65536         218        2172       39702       72.67    13234.53      105.59      171.47        9.47       13580       13516
+swap-4k                 jemalloc                 65536          99         387         525       33.00      175.01       31.02       60.69       32.24        7232        5996
+swap-4k                 mimalloc                 65536         177        2088       13065       59.00     4355.17       76.17      136.51       13.13       11792       11728
+swap-4k                 rpmalloc                 65536         123        2800        5619       41.00     1873.07       59.13      112.52       16.91        8644        8580
+swap-4k                 snmalloc                 65536         210        3576       21846       70.00     7282.29      121.66      193.31        8.22       11084       11020
+swap-4k                 tcmalloc                 65536         108         195        3868       36.00     1289.38       34.95       65.66       28.61       10348       10284
+swap-4k                 libumem                  65536         172         276         474       57.34      158.01       41.92       81.78       23.85        8728        8656
+swap-4k                 glibc                    65536        1134       20880      134655      378.02    44886.78      562.31      960.94        1.78        7908        5288
+swap-4k                 gperftools               65536         105         171         318       35.00      106.00       28.55       56.34       35.02       11236       11172
+swap-4k                 tbbmalloc                65536         735        1419        1860      245.01      620.02      142.30      270.48        7.03        7812        7808
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                         N     boot us  boot faults     cold us  cold faults
+--------------------------------------------------------------------------------------------------------
+dual-32                 fibmalloc                  256      131.12           74        6.86            1
+dual-32                 fibmalloc (16 MiB)         256     8855.52         9898        6.28            1
+dual-32                 abcmalloc                  256      192.78           88       19.81           13
+dual-32                 jemalloc                   256        0.06            2      154.19           71
+dual-32                 mimalloc                   256        0.05            2       48.90           17
+dual-32                 rpmalloc                   256        0.05            4       53.27           12
+dual-32                 snmalloc                   256        0.05            2       25.43           17
+dual-32                 tcmalloc                   256        0.06            2       44.47           14
+dual-32                 libumem                    256        0.06            2      205.47           13
+dual-32                 glibc                      256        0.05            4       52.05            9
+dual-32                 gperftools                 256        0.04            5       26.16            9
+dual-32                 tbbmalloc                  256        0.05            4       14.65            9
+swap-32                 fibmalloc                  256      118.63           74        5.51            1
+swap-32                 fibmalloc (16 MiB)         256     8094.39         9899        5.20            1
+swap-32                 abcmalloc                  256      188.35           89       17.44           13
+swap-32                 jemalloc                   256        0.04            2      155.17           71
+swap-32                 mimalloc                   256        0.05            2       40.49           17
+swap-32                 rpmalloc                   256        0.04            4       43.12           12
+swap-32                 snmalloc                   256        0.04            2       22.00           17
+swap-32                 tcmalloc                   256        0.05            2       39.59           10
+swap-32                 libumem                    256        0.05            2      212.67           13
+swap-32                 glibc                      256        0.05            5       52.42            9
+swap-32                 gperftools                 256        0.05            5       27.08            9
+swap-32                 tbbmalloc                  256        0.05            4       14.41            9
+dual-mixed              fibmalloc                  256      120.49           74      109.69          141
+dual-mixed              fibmalloc (16 MiB)         256     8743.39         9900        7.88            1
+dual-mixed              abcmalloc                  256      170.28           88       46.11           42
+dual-mixed              jemalloc                   256        0.05            2      212.57          139
+dual-mixed              mimalloc                   256        0.04            2       98.84           91
+dual-mixed              rpmalloc                   256        0.06            4       99.97           77
+dual-mixed              snmalloc                   256        0.04            2      144.05          141
+dual-mixed              tcmalloc                   256        0.04            2       87.84           57
+dual-mixed              libumem                    256        0.04            2      710.75           78
+dual-mixed              glibc                      256        0.04            4       67.18           38
+dual-mixed              gperftools                 256        0.06            4       99.88           71
+dual-mixed              tbbmalloc                  256        0.05            4       92.12           89
+swap-mixed              fibmalloc                  256      114.24           73      115.87          141
+swap-mixed              fibmalloc (16 MiB)         256     9017.56         9898        7.31            1
+swap-mixed              abcmalloc                  256      170.24           89       43.50           42
+swap-mixed              jemalloc                   256        0.05            2      229.59          138
+swap-mixed              mimalloc                   256        0.04            2      109.94           93
+swap-mixed              rpmalloc                   256        0.05            5      107.50           77
+swap-mixed              snmalloc                   256        0.05            2      149.10          141
+swap-mixed              tcmalloc                   256        0.04            2       86.35           52
+swap-mixed              libumem                    256        0.06            2      853.73           73
+swap-mixed              glibc                      256        0.04            4       68.11           38
+swap-mixed              gperftools                 256        0.04            5      101.10           71
+swap-mixed              tbbmalloc                  256        0.06            5       93.18           89
+dual-4k                 fibmalloc                  256      119.79           73     1150.19         1493
+dual-4k                 fibmalloc (16 MiB)         256     8749.20         9898       28.21            1
+dual-4k                 abcmalloc                  256      174.70           88      952.67         1031
+dual-4k                 jemalloc                   256        0.05            2      865.03          611
+dual-4k                 mimalloc                   256        0.06            2      483.29          523
+dual-4k                 rpmalloc                   256        0.04            5      473.20          520
+dual-4k                 snmalloc                   256        0.05            2      534.42          535
+dual-4k                 tcmalloc                   256        0.04            2      633.74          542
+dual-4k                 libumem                    256        0.04            2     1698.16          533
+dual-4k                 glibc                      256        0.04            5      687.82          517
+dual-4k                 gperftools                 256        0.06            5      560.66          521
+dual-4k                 tbbmalloc                  256        0.07            5      606.99          531
+swap-4k                 fibmalloc                  256      113.92           72     1372.32         1493
+swap-4k                 fibmalloc (16 MiB)         256     9763.67         9898       32.66            1
+swap-4k                 abcmalloc                  256      199.10           89      973.00         1031
+swap-4k                 jemalloc                   256        0.06            2      778.03          611
+swap-4k                 mimalloc                   256        0.05            2      490.58          523
+swap-4k                 rpmalloc                   256        0.07            5      458.33          520
+swap-4k                 snmalloc                   256        0.05            2      541.63          535
+swap-4k                 tcmalloc                   256        0.06            2      668.65          545
+swap-4k                 libumem                    256        0.04            2     1407.98          533
+swap-4k                 glibc                      256        0.05            5      844.84          517
+swap-4k                 gperftools                 256        0.06            4      663.09          520
+swap-4k                 tbbmalloc                  256        0.07            5      604.03          531
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                         N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+------------------------------------------------------------------------------------------------------------------
+dual-32                 fibmalloc (16 MiB)           7        1.00        1.00        1.01        0.12        1.02
+dual-32                 abcmalloc                    7        0.91        1.30        0.95        0.98        0.95
+dual-32                 jemalloc                     7        1.22        1.09        1.13        0.86        1.16
+dual-32                 mimalloc                     7        0.97        1.23        0.95        0.71        0.97
+dual-32                 rpmalloc                     7        1.38        2.22        1.15        1.03        1.19
+dual-32                 snmalloc                     7        1.43        1.42        1.22        0.97        1.24
+dual-32                 tcmalloc                     7        1.15        1.37        1.04        0.63        1.06
+dual-32                 libumem                      7        0.76        0.82        0.84        0.77        0.85
+dual-32                 glibc                        7        1.32        1.65        1.22        1.06        1.19
+dual-32                 gperftools                   7        1.32        1.45        1.21        0.57        1.21
+dual-32                 tbbmalloc                    7        0.78        1.08        0.85        1.00        0.86
+swap-32                 fibmalloc (16 MiB)           7        0.99        1.03        1.04        0.12        1.02
+swap-32                 abcmalloc                    7        1.70        0.04        0.96        0.96        1.12
+swap-32                 jemalloc                     7        3.62        5.60        3.09        0.88        2.97
+swap-32                 mimalloc                     7        0.65        0.28        1.03        0.72        0.98
+swap-32                 rpmalloc                     7        3.74        4.78        2.91        0.99        2.87
+swap-32                 snmalloc                     7        3.74        1.96        3.05        0.97        2.94
+swap-32                 tcmalloc                     7        3.30        5.77        2.72        0.64        2.67
+swap-32                 libumem                      7        2.00        4.61        2.23        0.78        2.14
+swap-32                 glibc                        7        3.71        4.61        3.28        1.07        3.12
+swap-32                 gperftools                   7        3.91        5.84        3.25        0.58        3.08
+swap-32                 tbbmalloc                    7        0.96        0.29        1.15        1.00        1.11
+dual-mixed              fibmalloc (16 MiB)           7        0.85        0.80        0.85        0.14        0.90
+dual-mixed              abcmalloc                    7        0.79        0.77        0.81        1.15        0.90
+dual-mixed              jemalloc                     7        1.30        0.28        1.13        1.06        1.18
+dual-mixed              mimalloc                     7        1.38        1.17        1.18        0.84        1.22
+dual-mixed              rpmalloc                     7        1.35        1.58        1.15        1.18        1.20
+dual-mixed              snmalloc                     7        1.46        1.36        1.23        1.08        1.25
+dual-mixed              tcmalloc                     7        1.17        0.35        1.01        0.75        1.05
+dual-mixed              libumem                      7        0.67        0.23        0.72        0.90        0.78
+dual-mixed              glibc                        7        1.40        0.82        1.21        1.25        1.25
+dual-mixed              gperftools                   7        1.38        0.25        1.14        0.68        1.17
+dual-mixed              tbbmalloc                    7        0.69        0.73        0.77        1.16        0.81
+swap-mixed              fibmalloc (16 MiB)           7        0.78        0.91        0.92        0.15        0.89
+swap-mixed              abcmalloc                    7        0.98        0.03        0.77        1.20        0.83
+swap-mixed              jemalloc                     7        1.48        0.37        1.83        1.12        1.72
+swap-mixed              mimalloc                     7        0.78        0.26        0.89        0.89        0.83
+swap-mixed              rpmalloc                     7        0.87        1.74        1.32        1.25        1.15
+swap-mixed              snmalloc                     7        1.35        0.19        1.32        1.14        1.24
+swap-mixed              tcmalloc                     7        1.42        1.46        1.67        0.80        1.58
+swap-mixed              libumem                      7        1.03        0.11        1.12        0.91        1.14
+swap-mixed              glibc                        7        1.42        0.30        1.47        1.33        1.38
+swap-mixed              gperftools                   7        1.48        0.64        1.68        0.71        1.62
+swap-mixed              tbbmalloc                    7        0.77        0.24        0.91        1.17        0.88
+dual-4k                 fibmalloc (16 MiB)           7        0.93        1.08        0.92        0.25        0.93
+dual-4k                 abcmalloc                    7        0.79        1.16        0.78        1.19        0.86
+dual-4k                 jemalloc                     7        1.24        0.90        1.10        1.52        1.10
+dual-4k                 mimalloc                     7        0.77        0.98        0.83        1.20        0.84
+dual-4k                 rpmalloc                     7        1.21        0.63        1.11        1.58        1.15
+dual-4k                 snmalloc                     7        1.08        1.43        1.05        1.51        1.05
+dual-4k                 tcmalloc                     7        1.17        0.11        1.05        1.08        1.06
+dual-4k                 libumem                      7        0.89        1.19        0.84        1.27        0.92
+dual-4k                 glibc                        7        0.79        1.00        0.81        1.85        0.83
+dual-4k                 gperftools                   7        1.24        1.16        1.16        0.99        1.15
+dual-4k                 tbbmalloc                    7        0.69        0.77        0.66        1.68        0.71
+swap-4k                 fibmalloc (16 MiB)           7        0.82        0.93        0.84        0.28        0.86
+swap-4k                 abcmalloc                    7        0.92        0.03        0.59        0.90        0.68
+swap-4k                 jemalloc                     7        1.97        2.30        2.01        1.70        2.05
+swap-4k                 mimalloc                     7        1.21        0.10        0.87        1.06        0.90
+swap-4k                 rpmalloc                     7        1.60        0.21        1.12        1.43        1.09
+swap-4k                 snmalloc                     7        0.94        0.05        0.52        1.11        0.63
+swap-4k                 tcmalloc                     7        1.81        0.31        1.79        1.18        1.84
+swap-4k                 libumem                      7        1.19        2.97        1.45        1.40        1.44
+swap-4k                 glibc                        7        0.17        0.01        0.12        1.54        0.13
+swap-4k                 gperftools                   7        1.82        3.51        2.25        1.09        2.18
+swap-4k                 tbbmalloc                    7        0.29        0.64        0.44        1.59        0.46
+
+=== done ===

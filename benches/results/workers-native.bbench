@@ -1,0 +1,45 @@
+=== fibmalloc comparison ===
+
+[worker pairs, percentiles in ticks unless marked ns]
+op                      impl                       N         p50         p99       p99.9      p50 ns    p99.9 ns       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+dual-32                 fibmalloc              65536         104         196         240       34.67       80.01       29.46       51.27       33.94         808         808
+dual-32                 abcmalloc              65536         116         120         128       38.67       42.67       29.39       51.25       34.03        1084        1084
+swap-32                 fibmalloc              65536         255        1176        1520       85.01      506.71       80.26      145.55       12.46         868         868
+swap-32                 abcmalloc              65536         200        1240       31854       66.67    10618.98       87.99      152.58       11.36        1260        1260
+dual-mixed              fibmalloc              65536         104         200         252       34.67       84.01       30.99       53.85       32.27        2064        2064
+dual-mixed              abcmalloc              65536         136         240         324       45.34      108.01       35.68       62.13       28.02        1364        1364
+swap-mixed              fibmalloc              65536         273         920        1240       91.01      413.37       79.87      148.08       12.52        2424        2424
+swap-mixed              abcmalloc              65536         276        1488       29680       92.01     9894.24      104.64      181.81        9.56        1536        1536
+dual-4k                 fibmalloc              65536         132         228         324       44.00      108.01       35.39       62.52       28.25        6780        6780
+dual-4k                 abcmalloc              65536         176         248         360       58.67      120.01       41.80       73.95       23.92        5160        5160
+swap-4k                 fibmalloc              65536         216         756        1113       72.01      371.03       66.89      127.92       14.95        8140        8140
+swap-4k                 abcmalloc              65536         198        1332       58311       66.01    19438.79      101.46      164.26        9.86        9396        9396
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                       N     boot us  boot faults     cold us  cold faults
+------------------------------------------------------------------------------------------------------
+dual-32                 fibmalloc                256       85.78           55        5.08            1
+dual-32                 abcmalloc                256      121.95           72       20.30           13
+swap-32                 fibmalloc                256       93.55           55        4.95            1
+swap-32                 abcmalloc                256      137.06           72       17.71           13
+dual-mixed              fibmalloc                256       84.66           55      123.19          141
+dual-mixed              abcmalloc                256      134.03           72       43.42           42
+swap-mixed              fibmalloc                256       84.85           55      125.59          141
+swap-mixed              abcmalloc                256      142.07           72       43.31           42
+dual-4k                 fibmalloc                256       84.70           55     1180.83         1493
+dual-4k                 abcmalloc                256      130.75           72      910.57         1031
+swap-4k                 fibmalloc                256       82.78           55     1184.29         1493
+swap-4k                 abcmalloc                256      129.47           72      898.01         1031
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+----------------------------------------------------------------------------------------------------------------
+dual-32                 abcmalloc                  7        0.90        1.88        1.00        0.74        1.00
+swap-32                 abcmalloc                  7        1.27        0.05        0.89        0.69        0.94
+dual-mixed              abcmalloc                  7        0.76        0.78        0.87        1.51        0.86
+swap-mixed              abcmalloc                  7        1.01        0.04        0.76        1.56        0.82
+dual-4k                 abcmalloc                  7        0.75        0.97        0.85        1.31        0.84
+swap-4k                 abcmalloc                  7        1.10        0.02        0.67        0.87        0.78
+
+=== done ===

@@ -2,13 +2,22 @@
 // See LICENSE for details.
 #include "latency.hpp"
 #if __STDC_HOSTED__
-#include <barrier>
 #include <sys/resource.h>
+#ifndef FIBMALLOC_BENCH_SINGLE
+#include <barrier>
 #include <thread>
+#endif
 #endif
 #ifndef FIBMALLOC_BENCH_EXTERNAL_C
 #include <cmalloc.hpp>
+#ifdef MICRON_ABC_SINGLE_THREADED
+static_assert(!abc::__default_multithread_safe);
+#ifndef FIBMALLOC_BENCH_SINGLE
+#error "the threaded driver requires cross-thread frees"
+#endif
+#else
 static_assert(abc::__default_multithread_safe);
+#endif
 #endif
 
 namespace
@@ -56,7 +65,14 @@ struct alignas(64) lane {
   long boot_faults{}, cold_faults{}, faults{}, switches{};
 };
 
-lane lanes[2];
+#if defined(FIBMALLOC_BENCH_SINGLE)
+constexpr unsigned capacity = 1;
+#elif __STDC_HOSTED__
+constexpr unsigned capacity = 8;
+#else
+constexpr unsigned capacity = 2;
+#endif
+lane lanes[capacity];
 
 void *
 obtain(unsigned n)
@@ -93,19 +109,60 @@ main(int argc, char **argv, char **)
 #endif
 {
   if ( argc == 2 && !runtime::strcmp(argv[1], "--probe") ) return 0;
-  if ( argc != 6 ) return 2;
+  if ( argc == 3 && !runtime::strcmp(argv[1], "--clock") ) {
+    if ( !pin_cpu(number(argv[2])) ) return 2;
+#if __STDC_HOSTED__
+    const timespec interval{ 0, 20'000'000 };
+#else
+    const micron::timespec_t interval{ 0, 20'000'000 };
+#endif
+    const auto start = monotonic_ns();
+    const auto begin = ticks();
+#if __STDC_HOSTED__
+    if ( nanosleep(&interval, nullptr) ) return 2;
+    const auto elapsed = ticks() - begin;
+    std::printf("%llu %llu\n", tick_count(monotonic_ns() - start), tick_count(elapsed));
+#else
+    if ( micron::nanosleep(interval) ) return 2;
+    const auto elapsed = ticks() - begin;
+    const u64 results[]{ monotonic_ns() - start, elapsed };
+    if ( micron::syscall(SYS_write, 1, results, sizeof(results)) != sizeof(results) ) return 5;
+#endif
+    return 0;
+  }
+  if ( argc != 6 && !(capacity == 8 && argc == 12) ) return 2;
   const char *trace = argv[1];
+#ifdef FIBMALLOC_BENCH_SINGLE
+  if ( runtime::strncmp(trace, "solo-", 5) ) return 2;
+  constexpr bool exchange = false;
+  constexpr unsigned workers = 1;
+#else
   const bool exchange = !runtime::strncmp(trace, "swap-", 5);
-  const unsigned workers = !runtime::strncmp(trace, "solo-", 5) ? 1 : 2;
-  if ( !exchange && workers == 2 && runtime::strncmp(trace, "dual-", 5) ) return 2;
+  const unsigned workers = argc == 12 ? 8 : !runtime::strncmp(trace, "solo-", 5) ? 1 : 2;
+  if ( !exchange && workers > 1 && runtime::strncmp(trace, workers == 8 ? "many-" : "dual-", 5) ) return 2;
+#endif
   const char *size = trace + 5;
   const unsigned fixed = !runtime::strcmp(size, "32") ? 32 : !runtime::strcmp(size, "4k") ? 4096 : 0;
   const unsigned total = number(argv[2]);
   if ( (!fixed && runtime::strcmp(size, "mixed")) || !total || total % workers ) return 2;
   const unsigned seed = number(argv[3]);
-  const int cpus[]{ int(number(argv[4])), int(number(argv[5])) };
-  if ( workers == 2 && cpus[0] == cpus[1] ) return 2;
+  int cpus[capacity]{};
+  for ( unsigned i = 0; i < workers; ++i ) {
+    cpus[i] = number(argv[4 + i]);
+    for ( unsigned j = 0; j < i; ++j )
+      if ( cpus[j] == cpus[i] ) return 2;
+  }
+#ifdef FIBMALLOC_BENCH_SINGLE
+  // The main thread runs the same loop without creating a worker or a barrier.
+  struct {
+    void
+    arrive_and_wait() const
+    {
+    }
+  } sync;
+#else
   runtime::barrier sync(workers);
+#endif
   auto worker = [&](unsigned id) {
     if ( !pin_cpu(cpus[id]) ) stop_worker();
     auto &local = lanes[id];
@@ -138,8 +195,8 @@ main(int argc, char **argv, char **)
     unsigned bank = id;
     auto run = [&](unsigned count, bool measure) {
       for ( unsigned i = 0; i < count; ) {
-        // each worker owns one pointer array until the next barrier
-        if ( exchange ) bank ^= 1;
+        // Rotate the pointer arrays by one worker after each barrier.
+        if ( exchange && ++bank == workers ) bank = 0;
         const unsigned n = runtime::min(batch, count - i);
         for ( unsigned j = 0; j < n; ++j ) {
           auto &p = lanes[bank].items[j];
@@ -179,8 +236,10 @@ main(int argc, char **argv, char **)
     }
 #endif
   };
-#if __STDC_HOSTED__
-  std::thread threads[2];
+#if defined(FIBMALLOC_BENCH_SINGLE)
+  worker(0);
+#elif __STDC_HOSTED__
+  std::thread threads[capacity];
   for ( unsigned i = 0; i < workers; ++i ) threads[i] = std::thread(worker, i);
   for ( unsigned i = 0; i < workers; ++i ) threads[i].join();
 #else
@@ -191,35 +250,34 @@ main(int argc, char **argv, char **)
     }
   }
 #endif
-  auto &a = lanes[0], &b = lanes[1];
+  auto &a = lanes[0];
   auto &h = a.latency;
-  if ( workers == 2 ) h.merge(b.latency);
-  const auto elapsed = runtime::max(a.finish, b.finish) - runtime::min(a.start, lanes[workers - 1].start);
+  for ( unsigned i = 1; i < workers; ++i ) {
+    const auto &b = lanes[i];
+    h.merge(b.latency);
+    a.start = runtime::min(a.start, b.start);
+    a.finish = runtime::max(a.finish, b.finish);
+    a.cpu += b.cpu;
+    a.faults += b.faults;
+    a.switches += b.switches;
+    a.boot = runtime::max(a.boot, b.boot);
+    a.boot_faults += b.boot_faults;
+    a.cold = runtime::max(a.cold, b.cold);
+    a.cold_faults += b.cold_faults;
+  }
+  const auto elapsed = a.finish - a.start;
 #if __STDC_HOSTED__
   std::printf("{\"n\":%llu,\"workers\":%u,\"p50\":%llu,\"p99\":%llu,\"p999\":%llu,\"max\":%llu,\"ns\":%.3f,\"cpu_ns\":%.3f,"
               "\"peak_kib\":%u,\"retained_kib\":%u,\"minflt\":%ld,\"involuntary\":%ld,\"boot_ns\":%llu,\"boot_minflt\":%ld,"
               "\"cold_ns\":%llu,\"cold_minflt\":%ld}\n",
               h.count, workers, h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, double(elapsed) / total,
-              double(a.cpu + b.cpu) / total, status_kib("VmHWM:"), status_kib("VmRSS:"), a.faults + b.faults, a.switches + b.switches,
-              runtime::max(a.boot, b.boot), a.boot_faults + b.boot_faults, runtime::max(a.cold, b.cold), a.cold_faults + b.cold_faults);
+              double(a.cpu) / total, status_kib("VmHWM:"), status_kib("VmRSS:"), a.faults, a.switches, a.boot, a.boot_faults, a.cold,
+              a.cold_faults);
 #else
   const auto rss = resident_kib();
-  const u64 results[]{ h.count,
-                       workers,
-                       h.percentile(500),
-                       h.percentile(990),
-                       h.percentile(999),
-                       h.maximum,
-                       elapsed,
-                       a.cpu + b.cpu,
-                       rss.peak,
-                       rss.retained,
-                       u64(a.faults + b.faults),
-                       u64(a.switches + b.switches),
-                       runtime::max(a.boot, b.boot),
-                       u64(a.boot_faults + b.boot_faults),
-                       runtime::max(a.cold, b.cold),
-                       u64(a.cold_faults + b.cold_faults) };
+  const u64 results[]{ h.count, workers,           h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, elapsed,
+                       a.cpu,   rss.peak,          rss.retained,      u64(a.faults),     u64(a.switches),   a.boot,    u64(a.boot_faults),
+                       a.cold,  u64(a.cold_faults) };
   if ( micron::syscall(SYS_write, 1, results, sizeof(results)) != sizeof(results) ) return 5;
 #endif
   return h.count == total ? 0 : 4;

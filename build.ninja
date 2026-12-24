@@ -129,15 +129,37 @@ rule check_standalone
   description = Checking the installed C++ headers and C linkage
 build test_standalone: check_standalone standalone
 
-build bench_threads: verify
+rule rebake
+  command = python3 scripts/rebake_benches.py
+  pool = console
+build rebake_benches: rebake
+
+rule worker_bench
+  command = scripts/guarded.sh --small python3 scripts/$script $args
+  pool = console
+build bench_bitmap: worker_bench
+  script = profile_bitmap.py
+build bench_single: worker_bench
+  script = run_benches.py
+  args = single
+build bench_single_vs: worker_bench
+  script = run_vs.py
+  args = single
+build bench_threads: worker_bench
   script = run_benches.py
   args = threads
-build bench_threads_freestanding: verify
+build bench_threads_freestanding: worker_bench
   script = run_benches.py
   args = threads --freestanding
-build bench_threads_vs: verify
+build bench_threads_vs: worker_bench
   script = run_vs.py
-  args = threads --allocator abc
+  args = threads
+build bench_eight: worker_bench
+  script = run_benches.py
+  args = threads --workers 8
+build bench_eight_vs: worker_bench
+  script = run_vs.py
+  args = threads --workers 8
 
 build inspect_live: verify
   script = inspect_live.py

@@ -2,9 +2,9 @@
 
 Fibmalloc implements the public ABC allocation interface. Its physical allocation units, recovery rules, inspection format and provisioning model differ. Replace the allocator as a unit and rebuild every translation unit that emits inline C++ code. A pointer belongs to the provider that created it. Do not mix allocators in one process or carry live heaps across the replacement.
 
-This review covers `../micron/src/memory/`, including the query, sheet, remote queue and inspection changes in `allocation/abcmalloc/` committed as `bc78963` and present in micron 1.11 at `2481c28`. The [prepared integration tree](scripts/prepare.py) uses a clean export of micron `b0a8e798`. Both report ABI 9. Measurements and the C linkage comparison use standalone abcmalloc `08b137fa`. The two ABC inputs have different internals. The [ABI check](src/version.hpp) will reject a future version with a different ABI number.
+The [prepared integration tree](scripts/prepare.py) uses a clean export of [micron 1.11](https://github.com/rfgplk/micron.cpp/tree/4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121) at `4db7f6d3`. The [ABI check](src/version.hpp) requires ABI 9. Measurements and the C linkage comparison use standalone abcmalloc `08b137fa`.
 
-The follow-up review through micron `a95e3fa` found one further change inside abcmalloc, an explicit cast in decimal printing. Micron's `__heap_range` now calls `within` for provenance and `query_size` for an exact base. For interior pointers it checks both endpoints. These calls match fibmalloc's existing query semantics. A successful endpoint check alone cannot establish that both addresses belong to the same live grant.
+Micron's `__heap_range` uses `within` for provenance and `query_size` for an exact base. For interior pointers it checks both endpoints. A successful endpoint check alone cannot establish that both addresses belong to the same live grant.
 
 ## Caller compatibility
 
@@ -37,7 +37,9 @@ Aggressive rescue can also restore a duplicate diagnostic header during audit or
 | Control | Effect or replacement |
 | --- | --- |
 | `__ABC_AMD64`, `__ABC_EMBED`, `__ABC_ENTERPRISE`, `ABCMALLOC_CONFIG_HEADER` | Select one profile. A custom header supplies the complete set of constants. The embedded profile keeps per-class caching disabled. |
-| `MICRON_ABC_MT`, `MICRON_ABC_MAX_ARENAS`, `MICRON_ABC_VA_RESERVE_SIZE` | Hosted builds support multiple workers. Define `MICRON_ABC_MT=1` throughout a threaded freestanding build, including startup. The amd64 profile already defines it. The arena count sets the primary pool. Further workers use overflow nodes. Exhausting the aligned VA reservation falls back to separately indexed mappings. |
+| `MICRON_ABC_SINGLE_THREADED` | Define in every allocator translation unit for a single-threaded process. Disables allocator locks and remote frees. Cannot be combined with `MICRON_ABC_MT`. The detail descriptor omits the pending and quiescence flags. |
+| `MICRON_ABC_MT`, `MICRON_ABC_MAX_ARENAS`, `MICRON_ABC_VA_RESERVE_SIZE` | Hosted builds support multiple workers by default. Define `MICRON_ABC_MT=1` throughout a threaded freestanding build, including startup. The amd64 profile already defines it. The arena count sets the primary pool. Further workers use overflow nodes. Exhausting the aligned VA reservation falls back to separately indexed mappings. |
+| `FIBMALLOC_BITMAP_REUSE` | Defaults to `1`. On an exact-class miss, a cache-enabled worker can use a larger run within the ordinary slack limit. Set it to `0` for exact-class run selection. Class demand and explicit tier limits disable the search. |
 | `MICRON_ABC_GUARD_PAGES`, `FIBMALLOC_GUARD_PAGES` | Protect payload mappings. The native switch overrides the ABC default. |
 | `MICRON_ABC_GUARD_ARENA_METADATA` | A trailing inaccessible page protects each dynamically mapped window descriptor, dedicated descriptor and overflow arena node. The fixed primary pool, radix directory and ledger have separate storage. Enabled by default with Doctor. Set explicitly to `true` for an ordinary hardened build, or `false` to opt out. The old unused default did not allocate a guard. |
 | `MICRON_ABC_ENFORCE_PROVENANCE`, `MICRON_ABC_REDZONE` | Strict admission checks exact live bases before release or remote posting and disables the hot path. Redzones protect both ends of small slots and preserve their requested size. Whole page grants and dedicated mappings have different geometry. Doctor additionally shadows a diagnostic header. |
@@ -47,6 +49,8 @@ Aggressive rescue can also restore a duplicate diagnostic header during audit or
 | `MICRON_ABC_CACHE_SIZE_FACTOR`, `MICRON_ABC_EAGER_HOT_TIERS`, `MICRON_ABC_PREALLOC_FACTOR`, `MICRON_ABC_ARENA_PAGE_BUF` | Legacy sizing inputs have no runtime effect. Supply measured per-worker bytes via `FIBMALLOC_BYTES_PER_WORKER` and per-class counts via `FIBMALLOC_CLASS_DEMAND`. There is no separate fixed sheet metadata buffer or automatic percentage of host RAM. |
 
 Supply tier overrides before including the allocator. With no override, native cache depth and window growth are unchanged. The compatibility tiers on amd64 cover small classes up to 512 B, larger slots below 4 KiB, page requests through 32 KiB, larger whole grants and direct mappings. A rank or class is charged when the run is created. For an unconfigured amd64 worker the initial window is 64 KiB. A positive byte budget or class demand selects 2 MiB windows. See [worker provisioning](README.md#provisioning-a-worker) for a complete example.
+
+Threaded builds query Linux barrier support at worker startup. If private expedited barriers are available, the first exclusive operation registers them for the process. A failure to issue an advertised barrier prevents the operation from modifying the window. Kernels without that feature use fences on both sides.
 
 ## Reading a fibmalloc heap
 

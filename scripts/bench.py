@@ -34,6 +34,10 @@ THREAD_TRACES = [
     for mode in ("solo", "dual", "swap")
 ]
 
+EIGHT_TRACES = [
+    f"{mode}-{size}" for size in ("32", "mixed", "4k") for mode in ("many", "swap")
+]
+
 TRACES = [
     "tiny16",
     "tiny32",
@@ -68,15 +72,33 @@ def cpu_model():
     return platform.machine()
 
 
+def core(cpu):
+    return Path(
+        f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
+    ).read_text()
+
+
+def worker_cpus(first, second, count):
+    selected = [first, second]
+    if count == 2:
+        return selected
+    remaining = sorted(os.sched_getaffinity(0) - set(selected), reverse=True)
+    used = {core(cpu) for cpu in selected}
+    for cpu in remaining:
+        siblings = core(cpu)
+        if siblings not in used:
+            selected.append(cpu)
+            used.add(siblings)
+            if len(selected) == count:
+                return selected
+    # Fall back to logical siblings if the affinity mask spans fewer cores.
+    selected.extend(cpu for cpu in remaining if cpu not in selected)
+    return selected[:count]
+
+
 def cpus():
     allowed = sorted(os.sched_getaffinity(0))
-
-    siblings = {
-        cpu: Path(
-            f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
-        ).read_text()
-        for cpu in allowed
-    }
+    siblings = {cpu: core(cpu) for cpu in allowed}
 
     def cpu_times():
         result = {}
@@ -158,6 +180,9 @@ LABELS = {
     "abc": "abcmalloc",
     "fib": "fibmalloc",
     "fib-provisioned": "fibmalloc (16 MiB)",
+    "fib-single": "fibmalloc (locks off)",
+    "fib-provisioned-single": "fibmalloc (16 MiB, locks off)",
+    "abc-single": "abcmalloc (locks off)",
 }
 C_TRACES = {"c-small", "posix4k"}
 LOGS = ROOT / "logs"
@@ -214,15 +239,35 @@ def check_static(exe):
         raise ValueError(f"{exe} requires a hosted runtime")
 
 
-def compile_driver(args, program, backend, provisioned, c_api):
+def single_thread_flags(backend, out):
+    flags = ["-DMICRON_ABC_SINGLE_THREADED"]
+    if backend == "abc":
+        # The pinned abcmalloc profile only exposes this switch via a custom header.
+        config = (BUILD / "reference/src/config_amd64.hpp").read_text()
+        gate = "#if defined(__micron_freestanding) && !defined(MICRON_ABC_MT)"
+        if config.count(gate) != 1:
+            raise ValueError("abcmalloc: missing threading configuration")
+        header = out / "abc_single_thread.hpp"
+        header.write_text(
+            config.replace(gate, "#if defined(MICRON_ABC_SINGLE_THREADED)")
+        )
+        flags.append(f'-DABCMALLOC_CONFIG_HEADER="{header}"')
+    return flags
+
+
+def compile_driver(args, program, backend, provisioned, c_api, locks_off=False):
     out = BIN / ("vs" if args.comparison else "benches")
     native = getattr(args, "freestanding", False)
+    single = program == "fib_single"
+    if locks_off and (not single or backend == "external"):
+        raise ValueError("only a single-thread micron driver can disable locking")
     name = (
         program
         + "-"
         + backend
         + ("-c" if c_api else "")
         + ("-hpc" if provisioned else "")
+        + ("-no-locks" if locks_off else "")
         + ("-freestanding" if native else "")
     )
     exe = out / name
@@ -235,6 +280,15 @@ def compile_driver(args, program, backend, provisioned, c_api):
             )
         if backend == "abc" and info["revision"] != ABC:
             raise ValueError(f"{exe} uses a different abcmalloc pin")
+        if (
+            single
+            and backend != "external"
+            and (
+                info.get("thread_safe") != (not locks_off)
+                or info.get("headers") != header_digest(backend)
+            )
+        ):
+            raise ValueError(f"{exe} uses different headers or locking")
         if native:
             check_static(exe)
         return exe, info
@@ -254,6 +308,11 @@ def compile_driver(args, program, backend, provisioned, c_api):
         flags.extend(["-DFIBMALLOC_BENCH_EXTERNAL_C", "-fno-builtin"])
     elif c_api:
         flags = ["-pthread", "-DFIBMALLOC_BENCH_C", "-fno-builtin"]
+    if single:
+        flags.append("-DFIBMALLOC_BENCH_SINGLE")
+        if locks_off:
+            flags.extend(single_thread_flags(backend, out))
+    source = "fib_threads" if single else program
     command = [
         *shlex.split(os.environ.get("CXX", "g++")),
         "-std=c++23",
@@ -265,7 +324,7 @@ def compile_driver(args, program, backend, provisioned, c_api):
         "-I" + str(tree),
         *(["-DFIBMALLOC_BENCH_PROVISIONED"] if provisioned else []),
         "-I" + str((BUILD / "reference" if backend == "abc" else ROOT) / "src"),
-        str(ROOT / "benches" / (program + ".cpp")),
+        str(ROOT / "benches" / (source + ".cpp")),
         *startup,
         "-o",
         str(exe),
@@ -290,6 +349,10 @@ def compile_driver(args, program, backend, provisioned, c_api):
         if found != [backend]:
             raise RuntimeError(f"{exe}: unexpected allocator descriptor {found}")
         info["headers"] = header_digest(backend)
+        if single:
+            info["thread_safe"] = not locks_off
+            if backend == "abc" and locks_off:
+                info["config_sha256"] = sha256(out / "abc_single_thread.hpp")
         if backend == "abc":
             info["revision"] = ABC
     metadata.write_text(json.dumps(info) + "\n")
@@ -323,8 +386,10 @@ class Suite:
                 process_env(),
                 {"path": str(custom), "sha256": sha256(custom)},
             )
-        backend, provisioned = MICRON_PROFILES.get(profile, ("external", False))
-        key = program, backend, provisioned, c_api and backend != "external"
+        locks_off = program == "fib_single" and profile.endswith("-single")
+        base = profile.removesuffix("-single") if locks_off else profile
+        backend, provisioned = MICRON_PROFILES.get(base, ("external", False))
+        key = program, backend, provisioned, c_api and backend != "external", locks_off
         if key not in self.drivers:
             self.drivers[key] = compile_driver(self.args, *key)
         exe, info = self.drivers[key]
@@ -336,7 +401,7 @@ class Suite:
             if profile == "libumem":
                 env["LD_LIBRARY_PATH"] = str(library.parent)
             symbols = ["malloc", "free"]
-            if program not in ("fib_growth", "fib_threads"):
+            if program not in ("fib_growth", "fib_threads", "fib_single"):
                 symbols.append("posix_memalign")
             if program == "allocation_profile":
                 symbols.append("malloc_usable_size")
@@ -355,6 +420,10 @@ class Suite:
         )
         if not native:
             return result
+        if argv[0] == "--clock":
+            if len(result) != 16:
+                raise ValueError(f"{exe} returned an invalid clock record")
+            return " ".join(map(str, struct.unpack("<2Q", result)))
         # the static driver writes counters directly after both workers have joined
         fields = [
             "n",
@@ -404,15 +473,44 @@ def rotate(order, index):
     return order[offset:] + order[:offset]
 
 
-def workloads(suite, traces, threaded=False):
+def paired_ratios(pairs, threaded):
+    """Divide within each matched round before taking the median."""
+    fields = {
+        "p50": "p50",
+        "p99.9": "p999",
+        "ns/op": "ns",
+        "peak RSS": "peak_kib",
+    }
+    if threaded:
+        fields["CPU ns/op"] = "cpu_ns"
+    return {
+        label: median(fib[key] / peer[key] for fib, peer in pairs)
+        for label, key in fields.items()
+    }
+
+
+def workloads(suite, traces, group="workloads"):
     args = suite.args
-    profiles = suite.profiles()
-    group = "threads" if threaded else "workloads"
+    profiles = suite.profiles(both=args.include_hpc)
+    threaded = group in ("single", "threads")
+    if group == "single":
+        profiles += [p + "-single" for p in profiles if p in MICRON_PROFILES]
     drivers = {
-        (p, c): suite.driver("fib_threads" if threaded else "fib_workloads", p, c)
+        (p, c): suite.driver("fib_" + group, p, c)
         for p in profiles
         for c in sorted({trace in C_TRACES for trace in traces})
     }
+    pins = args.worker_cpus if group == "threads" else [args.cpu, args.other_cpu]
+    clock = []
+    if threaded:
+        for _ in range(5):
+            elapsed, ticks = map(
+                int, suite.run(drivers[profiles[0], False], "--clock", args.cpu).split()
+            )
+            if min(elapsed, ticks) <= 0:
+                raise ValueError("clock calibration did not advance")
+            clock.append({"ns": elapsed, "ticks": ticks})
+        ns_per_tick = median(r["ns"] / r["ticks"] for r in clock)
     rows = []
     for pair in range(args.pairs):
         if threaded:
@@ -433,14 +531,16 @@ def workloads(suite, traces, threaded=False):
                         trace,
                         args.samples,
                         row["seed"],
-                        args.cpu,
-                        args.other_cpu,
+                        *pins,
                     )
                 )
                 if result["n"] != args.samples or result["ns"] <= 0:
                     raise ValueError(
                         f"{profile}: invalid sample count or time for {trace}"
                     )
+                expected = 1 if trace.startswith("solo-") else len(pins)
+                if threaded and result["workers"] != expected:
+                    raise ValueError(f"{profile}: wrong worker count for {trace}")
                 row[profile] = result
             rows.append(row)
 
@@ -462,7 +562,7 @@ def workloads(suite, traces, threaded=False):
 
             yield suite.record(
                 group,
-                "worker pairs, latency in ticks"
+                "worker pairs, percentiles in ticks unless marked ns"
                 if threaded
                 else "warm workloads, median per process, latency in ticks",
                 trace,
@@ -472,6 +572,14 @@ def workloads(suite, traces, threaded=False):
                     "p50": mid("p50"),
                     "p99": mid("p99"),
                     "p99.9": mid("p999"),
+                    **(
+                        {
+                            "p50 ns": mid("p50") * ns_per_tick,
+                            "p99.9 ns": mid("p999") * ns_per_tick,
+                        }
+                        if clock
+                        else {}
+                    ),
                     "ns/op": mid("ns"),
                     **(
                         {"CPU ns/op": mid("cpu_ns"), "M pairs/s": 1000 / mid("ns")}
@@ -483,8 +591,10 @@ def workloads(suite, traces, threaded=False):
                 },
                 other_cpu=args.other_cpu,
                 samples=samples,
+                **({"clock": clock, "ns_per_tick": ns_per_tick} if clock else {}),
                 **(
                     {
+                        "cpus": pins[: samples[0]["workers"]],
                         "cpu_model": cpu_model(),
                         "kernel": platform.release(),
                         "loadavg": os.getloadavg(),
@@ -494,27 +604,16 @@ def workloads(suite, traces, threaded=False):
                 ),
                 build=drivers[profile, trace in C_TRACES][2],
             )
-            if profile != profiles[0]:
-                ratios = {
-                    label: median(r[profiles[0]][key] / r[profile][key] for r in paired)
-                    for key, label in (
-                        ("p50", "p50"),
-                        ("p999", "p99.9"),
-                        ("ns", "ns/op"),
-                        ("peak_kib", "peak RSS"),
-                    )
-                }
-                if threaded:
-                    ratios["CPU ns/op"] = median(
-                        r[profiles[0]]["cpu_ns"] / r[profile]["cpu_ns"] for r in paired
-                    )
+            off = group == "single" and profile.endswith("-single")
+            fib = profiles[0] + ("-single" if off else "")
+            if profile != fib:
                 yield suite.record(
                     group,
-                    "median paired ratios, fibmalloc / peer, N in pairs",
+                    f"median paired ratios, {LABELS[fib]} / peer, N in pairs",
                     trace,
                     profile,
                     args.pairs,
-                    ratios,
+                    paired_ratios([(r[fib], r[profile]) for r in paired], threaded),
                 )
             if threaded:
                 yield suite.record(
@@ -544,23 +643,28 @@ def workloads(suite, traces, threaded=False):
                         "warm faults": mid("warm_minflt"),
                     },
                 )
-    if "abc" in profiles:
-        fib = profiles[0]
+    suffixes = ("", "-single") if group == "single" else ("",)
+    for suffix in suffixes:
+        if "abc" + suffix not in profiles:
+            continue
+        fib = profiles[0] + suffix
         matched = [
             {
                 "trace": r["trace"],
                 "pair": r["pair"],
                 "seed": r["seed"],
                 "order": r["order"],
-                "abc": r["abc"],
+                "abc": r["abc" + suffix],
                 "fib": r[fib],
             }
             for r in rows
         ]
         report = {
             "headers": drivers[fib, traces[0] in C_TRACES][2]["headers"],
-            "profile": "16 MiB per worker" if args.hpc else "default",
-            "cpus": [args.cpu, args.other_cpu],
+            "profile": LABELS[fib]
+            if group == "single"
+            else ("16 MiB per worker" if args.hpc else "default"),
+            "cpus": pins[:1] if group == "single" else pins,
             "samples": args.samples,
             "pairs": args.pairs,
             "kernel": platform.release(),
@@ -572,7 +676,10 @@ def workloads(suite, traces, threaded=False):
         }
         name = "provisioned" if args.hpc else "default"
         if threaded:
-            name = "threads-" + name
+            prefix = "threads-8" if len(pins) == 8 else group
+            name = prefix + "-" + name
+        if suffix:
+            name += "-no-locks"
         (suite.logs / f"{name}.json").write_text(
             json.dumps(report, allow_nan=False) + "\n"
         )

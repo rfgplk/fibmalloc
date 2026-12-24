@@ -11,7 +11,17 @@ import sys
 from pathlib import Path
 
 from allocation_bench import CASES, allocations
-from bench import LOGS, THREAD_TRACES, TRACES, Suite, cpus, tree, workloads
+from bench import (
+    EIGHT_TRACES,
+    LOGS,
+    THREAD_TRACES,
+    TRACES,
+    Suite,
+    cpus,
+    tree,
+    worker_cpus,
+    workloads,
+)
 from bench_table import output
 from growth import growth
 from legacy_bench import legacy
@@ -67,15 +77,27 @@ def options(parser):
         "--pairs", type=int, help="matched workload repeats (default 7)"
     )
     parser.add_argument("--first-seed", type=int, default=902314)
-    parser.add_argument(
+    provision = parser.add_mutually_exclusive_group()
+    provision.add_argument(
         "--hpc",
         action="store_true",
         help="provision 16 MiB per worker for warm workloads",
     )
+    provision.add_argument(
+        "--include-hpc",
+        action="store_true",
+        help="run both default and 16 MiB fibmalloc builds in warm comparisons",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        choices=(2, 8),
+        help="run only the local and swap traces for this many workers",
+    )
     parser.add_argument(
         "--thread-trace",
         action="append",
-        choices=THREAD_TRACES,
+        choices=sorted(set(THREAD_TRACES + EIGHT_TRACES)),
         help="select a worker trace, repeatable",
     )
     parser.add_argument("--repeats", type=int, help="growth repeats (default 33)")
@@ -125,9 +147,12 @@ def main(description, comparison, peers):
     if not comparison:
         groups.insert(0, "tree")
     if args.list:
-        print(*groups, "threads (opt-in)", "legacy (opt-in)", sep="\n")
+        print(
+            *groups, "single (opt-in)", "threads (opt-in)", "legacy (opt-in)", sep="\n"
+        )
         print("workload traces", *TRACES)
         print("thread traces", *THREAD_TRACES)
+        print("threads --workers 8", *EIGHT_TRACES)
         print("allocation cases", *CASES)
         if comparison:
             print("allocators", *peers)
@@ -144,7 +169,9 @@ def main(description, comparison, peers):
             parser.error(
                 "--freestanding accepts --allocator abc or a static --exe driver"
             )
-    if unknown := set(names) - {*groups, "legacy", "threads", *TRACES}:
+    if "single" in names and (args.duck or (comparison and args.exe)):
+        parser.error("single builds its own hosted drivers without --duck or --exe")
+    if unknown := set(names) - {*groups, "legacy", "single", "threads", *TRACES}:
         parser.error(f"unknown benchmark {sorted(unknown)}, see --list")
     if "legacy" in names and (
         args.quick or args.duck or (comparison and args.allocator)
@@ -203,13 +230,33 @@ def main(description, comparison, peers):
     traces = list(dict.fromkeys(n for n in names if n in TRACES))
     if "workloads" in names and not traces:
         traces = ["tiny32", "page4k"] if args.quick else TRACES
-    if args.thread_trace and "threads" not in names:
-        parser.error("--thread-trace requires the threads group")
-    worker_traces = list(dict.fromkeys(args.thread_trace or THREAD_TRACES))
-    if "threads" in names and (args.cpu == args.other_cpu or args.samples % 2):
-        parser.error("threads requires two distinct CPUs and an even sample count")
+    if args.thread_trace and not {"threads", "single"}.intersection(names):
+        parser.error("--thread-trace requires the threads or single group")
+    if args.workers and "threads" not in names:
+        parser.error("--workers requires the threads group")
+    if args.workers == 8 and args.freestanding:
+        parser.error("eight workers require the hosted driver")
+    solo_traces = [trace for trace in THREAD_TRACES if trace.startswith("solo-")]
+    worker_traces = EIGHT_TRACES if args.workers == 8 else THREAD_TRACES
+    if args.workers == 2:
+        worker_traces = [t for t in worker_traces if t not in solo_traces]
+    if args.thread_trace:
+        chosen_traces = list(dict.fromkeys(args.thread_trace))
+        if "single" in names and not set(chosen_traces).issubset(solo_traces):
+            parser.error("single accepts only solo-32, solo-mixed and solo-4k")
+        if "threads" in names and not set(chosen_traces).issubset(worker_traces):
+            parser.error("incompatible thread trace for this worker count, see --list")
+        worker_traces = solo_traces = chosen_traces
+    if "threads" in names:
+        count = args.workers or 2
+        args.worker_cpus = worker_cpus(args.cpu, args.other_cpu, count)
+        if len(set(args.worker_cpus)) != count or args.samples % count:
+            parser.error(
+                f"threads requires {count} distinct CPUs and samples divisible by {count}"
+            )
     jobs = {
-        "threads": lambda suite: workloads(suite, worker_traces, threaded=True),
+        "single": lambda suite: workloads(suite, solo_traces, group="single"),
+        "threads": lambda suite: workloads(suite, worker_traces, group="threads"),
         "tree": tree,
         "growth": growth,
         "allocations": allocations,
