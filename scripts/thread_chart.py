@@ -86,7 +86,7 @@ def plot(file, dest, baseline):
             muted,
         )
         for j, title in enumerate(
-            ("fibmalloc / abcmalloc", "fibmalloc / original fibmalloc")
+            ("fibmalloc / abcmalloc", f"fibmalloc / {baseline} fibmalloc")
         ):
             x = 3.2 + j * 4.25
             label(x + 2, 1.65, title, 13, center=True, bold=True)
@@ -124,7 +124,7 @@ def plot(file, dest, baseline):
             10,
             muted,
         )
-        fig.savefig(dest / f"threads.{name}.png", dpi=160)
+        fig.savefig(dest / f"{file.stem}.{name}.png", dpi=160)
 
 
 if __name__ == "__main__":

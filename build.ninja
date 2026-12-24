@@ -132,6 +132,9 @@ build test_standalone: check_standalone standalone
 build bench_threads: verify
   script = run_benches.py
   args = threads
+build bench_threads_freestanding: verify
+  script = run_benches.py
+  args = threads --freestanding
 build bench_threads_vs: verify
   script = run_vs.py
   args = threads --allocator abc

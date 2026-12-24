@@ -2,9 +2,10 @@
 """link a static program with micron startup and no hosted runtime"""
 
 import json
-from pathlib import Path
 import subprocess
-from prepare import BIN, ROOT, prepare
+from pathlib import Path
+
+from prepare import BIN, FREESTANDING_FLAGS, ROOT, prepare, static_linkage
 
 tree = prepare("fib")
 targets = [
@@ -40,28 +41,38 @@ policies = [
     "-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u",
     "-DFIBMALLOC_RUN_HINT_COUNT=1024u",
 ]
-for name, cxx, flags, start, emu in targets + [
+cases = targets + [
     (name + "-policies", cxx, [*flags, *policies], start, emu)
     for name, cxx, flags, start, emu in targets
-]:
+]
+for suffix, options in (
+    ("threads", []),
+    ("threads-tiny", ["-DFIBMALLOC_INBOX_SIZE=2u"]),
+):
+    arch, compiler, isa, startup, emulator = targets[0]
+    cases.append(
+        (
+            f"{arch}-{suffix}",
+            compiler,
+            [*isa, "-DMICRON_ABC_MT=1", *options],
+            startup,
+            emulator,
+        )
+    )
+for name, cxx, flags, start, emu in cases:
     exe = dest / name
+    source = "freestanding_threads.cpp" if "-threads" in name else "freestanding.cpp"
     with Path(str(exe) + ".log").open("w") as log:
         cmd = [
             cxx,
             "-std=c++23",
             "-O2",
             "-w",
-            "-static",
-            "-no-pie",
-            "-ffreestanding",
-            "-nostdlib",
-            "-fno-stack-protector",
-            "-fno-exceptions",
-            "-fno-rtti",
+            *FREESTANDING_FLAGS,
             "-DMICRON_ABCMALLOC_STD=1",
             "-I" + str(tree),
             *flags,
-            str(ROOT / "tests/smoke/abi/freestanding.cpp"),
+            str(ROOT / "tests/smoke/abi" / source),
             str(tree / "start" / start),
             str(tree / "start/start.cpp"),
             "-lgcc",
@@ -69,16 +80,28 @@ for name, cxx, flags, start, emu in targets + [
             str(exe),
         ]
         code = subprocess.run(
-            cmd, stdout=log, stderr=subprocess.STDOUT, timeout=240
+            cmd, check=False, stdout=log, stderr=subprocess.STDOUT, timeout=240
         ).returncode
         stage = "build"
         if not code:
+            stage = "linkage"
+            code = int(not static_linkage(exe))
+        if not code:
             stage = "run"
             code = subprocess.run(
-                [*emu, str(exe)], stdout=log, stderr=subprocess.STDOUT, timeout=60
+                [*emu, str(exe)],
+                check=False,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=60,
             ).returncode
     report.append(
-        dict(test=name, stage=stage, exit=code, passed=code == 0 and stage == "run")
+        {
+            "test": name,
+            "stage": stage,
+            "exit": code,
+            "passed": code == 0 and stage == "run",
+        }
     )
     print(report[-1], flush=True)
 (dest / "report.json").write_text(json.dumps(report, indent=2) + "\n")

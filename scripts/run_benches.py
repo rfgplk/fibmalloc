@@ -53,6 +53,11 @@ def options(parser):
     )
     parser.add_argument("--cpu", type=int)
     parser.add_argument(
+        "--freestanding",
+        action="store_true",
+        help="use static amd64 micron threads and startup for the threads group",
+    )
+    parser.add_argument(
         "--other-cpu", type=int, help="consumer CPU for the remote trace"
     )
     parser.add_argument(
@@ -128,6 +133,17 @@ def main(description, comparison, peers):
             print("allocators", *peers)
         return
     names = args.names or (["workloads"] if comparison and args.exe else groups)
+    if args.freestanding:
+        if set(names) != {"threads"} or platform.machine() != "x86_64" or args.duck:
+            parser.error(
+                "--freestanding requires the amd64 threads group and native compiler"
+            )
+        if comparison and (
+            (not args.allocator and not args.exe) or set(args.allocator or []) - {"abc"}
+        ):
+            parser.error(
+                "--freestanding accepts --allocator abc or a static --exe driver"
+            )
     if unknown := set(names) - {*groups, "legacy", "threads", *TRACES}:
         parser.error(f"unknown benchmark {sorted(unknown)}, see --list")
     if "legacy" in names and (

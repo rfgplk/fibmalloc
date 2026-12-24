@@ -9,13 +9,24 @@ import random
 import re
 import shlex
 import statistics
+import struct
 import subprocess
 import sys
 import time
 from pathlib import Path
 from statistics import median
 
-from prepare import ABC, BIN, BUILD, MICRON, ROOT, header_digest, prepare
+from prepare import (
+    ABC,
+    BIN,
+    BUILD,
+    FREESTANDING_FLAGS,
+    MICRON,
+    ROOT,
+    header_digest,
+    prepare,
+    static_linkage,
+)
 
 THREAD_TRACES = [
     f"{mode}-{size}"
@@ -198,14 +209,21 @@ def verify_bindings(exe, env, library, symbols, timeout):
     }
 
 
+def check_static(exe):
+    if not static_linkage(exe):
+        raise ValueError(f"{exe} requires a hosted runtime")
+
+
 def compile_driver(args, program, backend, provisioned, c_api):
     out = BIN / ("vs" if args.comparison else "benches")
+    native = getattr(args, "freestanding", False)
     name = (
         program
         + "-"
         + backend
         + ("-c" if c_api else "")
         + ("-hpc" if provisioned else "")
+        + ("-freestanding" if native else "")
     )
     exe = out / name
     metadata = exe.with_suffix(".json")
@@ -217,29 +235,38 @@ def compile_driver(args, program, backend, provisioned, c_api):
             )
         if backend == "abc" and info["revision"] != ABC:
             raise ValueError(f"{exe} uses a different abcmalloc pin")
+        if native:
+            check_static(exe)
         return exe, info
 
     out.mkdir(parents=True, exist_ok=True)
     external = backend == "external"
     tree = prepare("fib" if external else backend)
-    flags = ["-DABCMALLOC_DISABLE"]
-    if external:
+    flags = ["-pthread", "-DABCMALLOC_DISABLE"]
+    startup = []
+    if native:
+        flags = [*FREESTANDING_FLAGS, "-DMICRON_ABC_MT=1"]
+        if provisioned:
+            # NOTE: startup and the worker driver must use the same arena layout
+            flags.extend(["-include", str(ROOT / "benches/bench_provision.hpp")])
+        startup = [str(tree / "start/start.s"), str(tree / "start/start.cpp"), "-lgcc"]
+    elif external:
         flags.extend(["-DFIBMALLOC_BENCH_EXTERNAL_C", "-fno-builtin"])
     elif c_api:
-        flags = ["-DFIBMALLOC_BENCH_C", "-fno-builtin"]
+        flags = ["-pthread", "-DFIBMALLOC_BENCH_C", "-fno-builtin"]
     command = [
         *shlex.split(os.environ.get("CXX", "g++")),
         "-std=c++23",
         "-O3",
         "-march=native",
         "-w",
-        "-pthread",
         *flags,
         "-DMICRON_ABCMALLOC_STD=1",
         "-I" + str(tree),
         *(["-DFIBMALLOC_BENCH_PROVISIONED"] if provisioned else []),
         "-I" + str((BUILD / "reference" if backend == "abc" else ROOT) / "src"),
         str(ROOT / "benches" / (program + ".cpp")),
+        *startup,
         "-o",
         str(exe),
     ]
@@ -247,6 +274,8 @@ def compile_driver(args, program, backend, provisioned, c_api):
         command = duck_command(args, name)
     print(f"Building {name}", file=sys.stderr, flush=True)
     subprocess.run(command, cwd=ROOT, check=True, stdout=sys.stderr)
+    if native:
+        check_static(exe)
     info = {
         "command": command,
         "sha256": sha256(exe),
@@ -287,6 +316,8 @@ class Suite:
     def driver(self, program, profile, c_api=False):
         custom = self.peers.get(profile)
         if isinstance(custom, Path):
+            if self.args.freestanding:
+                check_static(custom)
             return (
                 custom,
                 process_env(),
@@ -318,9 +349,42 @@ class Suite:
 
     def run(self, driver, *argv):
         exe, env, _ = driver
-        return subprocess.check_output(
-            [exe, *map(str, argv)], env=env, text=True, timeout=self.args.timeout
+        native = self.args.freestanding
+        result = subprocess.check_output(
+            [exe, *map(str, argv)], env=env, text=not native, timeout=self.args.timeout
         )
+        if not native:
+            return result
+        # the static driver writes counters directly after both workers have joined
+        fields = [
+            "n",
+            "workers",
+            "p50",
+            "p99",
+            "p999",
+            "max",
+            "ns",
+            "cpu_ns",
+            "peak_kib",
+            "retained_kib",
+            "minflt",
+            "involuntary",
+            "boot_ns",
+            "boot_minflt",
+            "cold_ns",
+            "cold_minflt",
+        ]
+        counters = struct.Struct(f"<{len(fields)}Q")
+        if len(result) != counters.size:
+            raise ValueError(f"{exe} returned an invalid freestanding counter record")
+        row = dict(zip(fields, counters.unpack(result), strict=True))
+        if row["n"] != argv[1] or row["workers"] != (
+            1 if argv[0].startswith("solo-") else 2
+        ):
+            raise ValueError(f"{exe} returned an inconsistent worker or sample count")
+        for key in ("ns", "cpu_ns"):
+            row[key] = round(row[key] / row["n"], 3)
+        return json.dumps(row)
 
     def record(self, benchmark, section, op, profile, n, metrics, **extra):
         return dict(

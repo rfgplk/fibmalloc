@@ -1,9 +1,11 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
 #include "latency.hpp"
+#if __STDC_HOSTED__
 #include <barrier>
 #include <sys/resource.h>
 #include <thread>
+#endif
 #ifndef FIBMALLOC_BENCH_EXTERNAL_C
 #include <cmalloc.hpp>
 static_assert(abc::__default_multithread_safe);
@@ -12,6 +14,39 @@ static_assert(abc::__default_multithread_safe);
 namespace
 {
 using namespace abcmalloc_bench;
+#if __STDC_HOSTED__
+namespace runtime = std;
+using usage = rusage;
+
+void
+read_usage(usage &u)
+{
+  if ( getrusage(RUSAGE_THREAD, &u) ) std::abort();
+}
+
+unsigned
+number(const char *s)
+{
+  return std::strtoul(s, nullptr, 10);
+}
+
+tick_count
+cpu_ns()
+{
+  timespec ts{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+  return ts.tv_sec * 1'000'000'000ULL + ts.tv_nsec;
+}
+
+[[noreturn]] void
+stop_worker()
+{
+  std::abort();
+}
+#else
+namespace runtime = micron;
+#endif
+
 constexpr unsigned batch = 256;
 
 struct alignas(64) lane {
@@ -31,7 +66,7 @@ obtain(unsigned n)
 #else
   auto *p = abc::alloc(n);
 #endif
-  if ( !p ) std::abort();
+  if ( !p ) stop_worker();
   *static_cast<volatile unsigned char *>(p) = 42;
   return p;
 }
@@ -39,7 +74,7 @@ obtain(unsigned n)
 void
 release(void *p)
 {
-  if ( *static_cast<volatile unsigned char *>(p) != 42 ) std::abort();
+  if ( *static_cast<volatile unsigned char *>(p) != 42 ) stop_worker();
 #ifdef FIBMALLOC_BENCH_EXTERNAL_C
   std::free(p);
 #else
@@ -47,34 +82,32 @@ release(void *p)
 #endif
 }
 
-tick_count
-cpu_ns()
-{
-  timespec ts{};
-  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
-  return ts.tv_sec * 1'000'000'000ULL + ts.tv_nsec;
-}
 }      // namespace
 
+#if __STDC_HOSTED__
 int
 main(int argc, char **argv)
+#else
+int
+main(int argc, char **argv, char **)
+#endif
 {
-  if ( argc == 2 && !std::strcmp(argv[1], "--probe") ) return 0;
+  if ( argc == 2 && !runtime::strcmp(argv[1], "--probe") ) return 0;
   if ( argc != 6 ) return 2;
   const char *trace = argv[1];
-  const bool exchange = !std::strncmp(trace, "swap-", 5);
-  const unsigned workers = !std::strncmp(trace, "solo-", 5) ? 1 : 2;
-  if ( !exchange && workers == 2 && std::strncmp(trace, "dual-", 5) ) return 2;
+  const bool exchange = !runtime::strncmp(trace, "swap-", 5);
+  const unsigned workers = !runtime::strncmp(trace, "solo-", 5) ? 1 : 2;
+  if ( !exchange && workers == 2 && runtime::strncmp(trace, "dual-", 5) ) return 2;
   const char *size = trace + 5;
-  const unsigned fixed = !std::strcmp(size, "32") ? 32 : !std::strcmp(size, "4k") ? 4096 : 0;
-  const unsigned total = std::strtoul(argv[2], nullptr, 10);
-  if ( (!fixed && std::strcmp(size, "mixed")) || !total || total % workers ) return 2;
-  const unsigned seed = std::strtoul(argv[3], nullptr, 10);
-  const int cpus[]{ std::atoi(argv[4]), std::atoi(argv[5]) };
+  const unsigned fixed = !runtime::strcmp(size, "32") ? 32 : !runtime::strcmp(size, "4k") ? 4096 : 0;
+  const unsigned total = number(argv[2]);
+  if ( (!fixed && runtime::strcmp(size, "mixed")) || !total || total % workers ) return 2;
+  const unsigned seed = number(argv[3]);
+  const int cpus[]{ int(number(argv[4])), int(number(argv[5])) };
   if ( workers == 2 && cpus[0] == cpus[1] ) return 2;
-  std::barrier sync(workers);
+  runtime::barrier sync(workers);
   auto worker = [&](unsigned id) {
-    if ( !pin_cpu(cpus[id]) ) std::abort();
+    if ( !pin_cpu(cpus[id]) ) stop_worker();
     auto &local = lanes[id];
     unsigned state = seed + id * 0x9e3779b9u;
     auto request = [&] {
@@ -84,21 +117,21 @@ main(int argc, char **argv)
       state ^= state << 5;
       return 1 + (state & 511);
     };
-    rusage before{}, boot{}, cold{}, start{}, end{};
+    usage before{}, boot{}, cold{}, start{}, end{};
     sync.arrive_and_wait();
-    getrusage(RUSAGE_THREAD, &before);
+    read_usage(before);
     const auto t = monotonic_ns();
 #ifndef FIBMALLOC_BENCH_EXTERNAL_C
     abc::__boot_abcmalloc();
-    if ( !abc::__current_arena() ) std::abort();
+    if ( !abc::__current_arena() ) stop_worker();
 #endif
     local.boot = monotonic_ns() - t;
-    getrusage(RUSAGE_THREAD, &boot);
+    read_usage(boot);
     sync.arrive_and_wait();
     const auto fill = monotonic_ns();
     for ( auto &p : local.items ) p = obtain(request());
     local.cold = monotonic_ns() - fill;
-    getrusage(RUSAGE_THREAD, &cold);
+    read_usage(cold);
     local.boot_faults = boot.ru_minflt - before.ru_minflt;
     local.cold_faults = cold.ru_minflt - boot.ru_minflt;
 
@@ -107,7 +140,7 @@ main(int argc, char **argv)
       for ( unsigned i = 0; i < count; ) {
         // each worker owns one pointer array until the next barrier
         if ( exchange ) bank ^= 1;
-        const unsigned n = std::min(batch, count - i);
+        const unsigned n = runtime::min(batch, count - i);
         for ( unsigned j = 0; j < n; ++j ) {
           auto &p = lanes[bank].items[j];
           const auto bytes = request();
@@ -128,14 +161,14 @@ main(int argc, char **argv)
     };
     sync.arrive_and_wait();
     run(8192, false);
-    getrusage(RUSAGE_THREAD, &start);
+    read_usage(start);
     sync.arrive_and_wait();
     const auto cpu = cpu_ns();
     local.start = monotonic_ns();
     run(total / workers, true);
     local.finish = monotonic_ns();
     local.cpu = cpu_ns() - cpu;
-    getrusage(RUSAGE_THREAD, &end);
+    read_usage(end);
     local.faults = end.ru_minflt - start.ru_minflt;
     local.switches = end.ru_nivcsw - start.ru_nivcsw;
     sync.arrive_and_wait();
@@ -146,18 +179,48 @@ main(int argc, char **argv)
     }
 #endif
   };
+#if __STDC_HOSTED__
   std::thread threads[2];
   for ( unsigned i = 0; i < workers; ++i ) threads[i] = std::thread(worker, i);
   for ( unsigned i = 0; i < workers; ++i ) threads[i].join();
+#else
+  {
+    micron::auto_thread<> first{ worker, 0u };
+    if ( workers == 2 ) {
+      micron::auto_thread<> second{ worker, 1u };
+    }
+  }
+#endif
   auto &a = lanes[0], &b = lanes[1];
   auto &h = a.latency;
   if ( workers == 2 ) h.merge(b.latency);
-  const auto elapsed = std::max(a.finish, b.finish) - std::min(a.start, lanes[workers - 1].start);
+  const auto elapsed = runtime::max(a.finish, b.finish) - runtime::min(a.start, lanes[workers - 1].start);
+#if __STDC_HOSTED__
   std::printf("{\"n\":%llu,\"workers\":%u,\"p50\":%llu,\"p99\":%llu,\"p999\":%llu,\"max\":%llu,\"ns\":%.3f,\"cpu_ns\":%.3f,"
               "\"peak_kib\":%u,\"retained_kib\":%u,\"minflt\":%ld,\"involuntary\":%ld,\"boot_ns\":%llu,\"boot_minflt\":%ld,"
               "\"cold_ns\":%llu,\"cold_minflt\":%ld}\n",
               h.count, workers, h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, double(elapsed) / total,
               double(a.cpu + b.cpu) / total, status_kib("VmHWM:"), status_kib("VmRSS:"), a.faults + b.faults, a.switches + b.switches,
-              std::max(a.boot, b.boot), a.boot_faults + b.boot_faults, std::max(a.cold, b.cold), a.cold_faults + b.cold_faults);
+              runtime::max(a.boot, b.boot), a.boot_faults + b.boot_faults, runtime::max(a.cold, b.cold), a.cold_faults + b.cold_faults);
+#else
+  const auto rss = resident_kib();
+  const u64 results[]{ h.count,
+                       workers,
+                       h.percentile(500),
+                       h.percentile(990),
+                       h.percentile(999),
+                       h.maximum,
+                       elapsed,
+                       a.cpu + b.cpu,
+                       rss.peak,
+                       rss.retained,
+                       u64(a.faults + b.faults),
+                       u64(a.switches + b.switches),
+                       runtime::max(a.boot, b.boot),
+                       u64(a.boot_faults + b.boot_faults),
+                       runtime::max(a.cold, b.cold),
+                       u64(a.cold_faults + b.cold_faults) };
+  if ( micron::syscall(SYS_write, 1, results, sizeof(results)) != sizeof(results) ) return 5;
+#endif
   return h.count == total ? 0 : 4;
 }

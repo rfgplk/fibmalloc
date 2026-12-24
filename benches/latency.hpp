@@ -32,7 +32,7 @@ struct histogram {
     for ( unsigned i = 0; i < 65536; ++i ) counts[i] += other.counts[i];
     for ( unsigned i = 0; i < 48; ++i )
       for ( unsigned j = 0; j < 256; ++j ) high[i][j] += other.high[i][j];
-    maximum = std::max(maximum, other.maximum);
+    if ( other.maximum > maximum ) maximum = other.maximum;
     count += other.count;
   }
 
@@ -51,6 +51,7 @@ struct histogram {
   }
 };
 
+#if __STDC_HOSTED__
 inline unsigned
 status_kib(const char *field)
 {
@@ -66,4 +67,5 @@ status_kib(const char *field)
   std::fclose(in);
   return n;
 }
+#endif
 }      // namespace abcmalloc_bench

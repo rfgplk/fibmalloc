@@ -4,8 +4,9 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path
 import shutil
+import subprocess
+from pathlib import Path
 
 from standalone import MICRON, MICRON_URL, ROOT, export
 
@@ -13,6 +14,21 @@ BIN = ROOT / "bin"
 BUILD = ROOT / ".build"
 ABC = "08b137fa36f75c73cf1ff38b4bf1e899bd855aad"
 ABC_URL = "https://github.com/rfgplk/abcmalloc.git"
+
+FREESTANDING_FLAGS = [
+    "-static",
+    "-no-pie",
+    "-ffreestanding",
+    "-nostdlib",
+    "-fno-stack-protector",
+    "-fno-exceptions",
+    "-fno-rtti",
+]
+
+
+def static_linkage(exe):
+    headers = subprocess.check_output(["readelf", "-lW", "-d", exe], text=True)
+    return "INTERP" not in headers and "NEEDED" not in headers
 
 
 def header_digest(backend):

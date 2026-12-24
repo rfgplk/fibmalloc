@@ -2,15 +2,10 @@
 #pragma once
 
 #ifdef FIBMALLOC_BENCH_PROVISIONED
-#define FIBMALLOC_BYTES_PER_WORKER 16777216
-// 32 slots per supported small class, indexed by size / 32.
-#define FIBMALLOC_CLASS_DEMAND                                                                                                             \
-  { 0, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 0, 32, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0,  0,  32,                \
-    0, 0,  0,  0,  0,  0,  0,  32, 0,  0,  0,  0,  0,  0,  0,  32, 0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0,  32, 0,                 \
-    0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  32, 0,  0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 32, 0,  0,                 \
-    0, 0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 0,  0, 0, 0, 0, 0, 0,  0, 0, 0, 0, 32 }
+#include "bench_provision.hpp"
 #endif
 
+#if __STDC_HOSTED__
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -19,10 +14,14 @@
 #include <cstring>
 #include <ctime>
 #include <sched.h>
+#else
+#include "thread_native.hpp"
+#endif
 
 namespace abcmalloc_bench
 {
 
+#if __STDC_HOSTED__
 using u64 = std::uint64_t;
 
 inline u64
@@ -32,13 +31,14 @@ monotonic_ns() noexcept
   clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
   return static_cast<u64>(ts.tv_sec) * 1'000'000'000ULL + static_cast<u64>(ts.tv_nsec);
 }
+#endif
 
 [[gnu::always_inline]] inline u64
 ticks() noexcept
 {
 #if defined(__x86_64__) || defined(__i386__)
-  std::uint32_t lo = 0;
-  std::uint32_t hi = 0;
+  unsigned lo = 0;
+  unsigned hi = 0;
   __asm__ __volatile__("lfence\n\trdtsc\n\tlfence" : "=a"(lo), "=d"(hi) : : "memory");
   return (static_cast<u64>(hi) << 32) | lo;
 #elif defined(__aarch64__)
@@ -50,6 +50,7 @@ ticks() noexcept
 #endif
 }
 
+#if __STDC_HOSTED__
 inline bool
 pin_cpu(int cpu) noexcept
 {
@@ -183,4 +184,5 @@ print_header(const char *name, const char *description) noexcept
   std::printf("# benchmark=%s\n# description=%s\n", name, description);
 }
 
+#endif
 };      // namespace abcmalloc_bench
