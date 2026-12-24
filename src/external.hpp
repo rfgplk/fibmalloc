@@ -4,6 +4,7 @@
 // See LICENSE for details.
 #pragma once
 
+#include "config.hpp"
 #include <micron/atomic/atomic.hpp>
 #include <micron/atomic/flag.hpp>
 #include <micron/memory/mman.hpp>
@@ -39,10 +40,14 @@ class __external_guard
 public:
   __external_guard() noexcept
   {
-    while ( __external_lock.test_and_set(micron::memory_order::acquire) ) __cpu_pause();
+    if constexpr ( __default_multithread_safe )
+      while ( __external_lock.test_and_set(micron::memory_order::acquire) ) __cpu_pause();
   }
 
-  ~__external_guard() { __external_lock.clear(micron::memory_order::release); }
+  ~__external_guard()
+  {
+    if constexpr ( __default_multithread_safe ) __external_lock.clear(micron::memory_order::release);
+  }
 
   __external_guard(const __external_guard &) = delete;
   __external_guard &operator=(const __external_guard &) = delete;

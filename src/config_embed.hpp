@@ -89,8 +89,7 @@ constexpr static const bool __default_launder
 constexpr static const bool __default_lazy_construct = true;
 constexpr static const bool __default_single_instance = true;
 constexpr static const bool __default_global_instance = false;
-// freestanding startup has to opt into threading
-#if defined(__micron_freestanding) && !defined(MICRON_ABC_MT)
+#if defined(MICRON_ABC_SINGLE_THREADED) || (defined(__micron_freestanding) && !defined(MICRON_ABC_MT))
 constexpr static const bool __default_multithread_safe = false;
 #define __micron_abc_mt_resolved 1
 #else

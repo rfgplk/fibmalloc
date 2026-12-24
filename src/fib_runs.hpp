@@ -45,6 +45,7 @@ inline constexpr auto __fib_classes_by_size = [] {
     };
     entry entries[128]{};
     __fib_interval requests[128]{};
+    u32 compatible[128]{};
     unsigned count{};
   } result;
   for ( usize i = 0; i < 128; ++i ) {
@@ -64,9 +65,14 @@ inline constexpr auto __fib_classes_by_size = [] {
     const auto first = u32((capacity - 30) * 2 / 3);
     result.requests[i] = { first, u32(micron::min(capacity, __fib_unit - 1)) - first };
   }
+  // Every request in the bucket must fit, including the smallest one's slack limit.
+  for ( unsigned i = 0; i < 128; ++i )
+    for ( unsigned j = i; j < 128 && result.requests[j].contains(i * 32 + 1); ++j )
+      result.compatible[i] |= 1u << result.entries[j].magazine;
   return result;
 }();
 
+static_assert(__fib_classes_by_size.count <= 32);
 static_assert(
     [] {
       for ( usize n = 1; n < __fib_unit; n += 32 )
@@ -100,7 +106,7 @@ template<bool Scrub> struct __fib_claims {
 };
 
 template<> struct __fib_claims<true> {
-  usize sizes[128]{};
+  usize sizes[128];
 
   void
   put(unsigned slot, usize size) noexcept
@@ -116,10 +122,10 @@ template<> struct __fib_claims<true> {
 };
 
 struct __fib_deferred {
-  __fib_deferred *next{};
-  byte *base{};
-  u64 ready[2]{}, retire[2]{};
-  u16 stride{};
+  __fib_deferred *next;
+  byte *base;
+  u64 ready[2], retire[2];
+  u16 stride;
   [[no_unique_address]] __fib_claims<__default_zero_on_free || __default_poison_on_free || __default_full_on_free> claimed;
 };
 
@@ -139,7 +145,7 @@ template<bool Enabled> struct __fib_lengths {
 };
 
 template<> struct __fib_lengths<true> {
-  u16 requested[128]{};
+  u16 requested[128];
 
   void
   put(unsigned slot, usize n) noexcept
@@ -168,19 +174,20 @@ __fib_slot_multiplier(u16 stride) noexcept
   return inverse << (15 - shift);
 }
 
+// Keep runs trivially default constructible. A window initializes only its usable page range.
 struct __fib_run {
-  __fib_window *window{};
-  __fib_run *next{}, *prev{};
-  byte *address{};
-  u32 capacity{}, multiplier{};
-  u16 node{}, stride{}, slots{}, used{}, retired{};
-  u8 cls{}, tier{}, magazine{};
-  bool listed{}, parked{}, temporal{}, trim{};
-  u8 rank{};
-  u8 live[128]{};
-  u64 dead[2]{}, vacant_bits[2]{};
-  __fib_deferred deferred{};
-  [[no_unique_address]] __fib_lengths<__default_redzone> lengths{};
+  __fib_window *window;
+  __fib_run *next, *prev;
+  byte *address;
+  u32 capacity, multiplier;
+  u16 node, stride, slots, used, retired;
+  u8 cls, tier, magazine;
+  bool listed, parked, temporal, trim;
+  u8 rank;
+  u8 live[128];
+  u64 dead[2], vacant_bits[2];
+  __fib_deferred deferred;
+  [[no_unique_address]] __fib_lengths<__default_redzone> lengths;
 
   u64
   allowed(unsigned word) const noexcept
@@ -233,10 +240,8 @@ template<> struct __fib_magazine<false> {
   unsigned count{};
   u8 indices[depth]{};
 
-  struct entry {
-    byte *ptr;
-    __fib_run *run;
-  } slots[depth]{};
+  byte *pointers[depth]{};
+  __fib_run *runs[depth]{};
 
   [[gnu::always_inline]] bool
   put(byte *p, __fib_run &r, unsigned slot) noexcept
@@ -247,7 +252,8 @@ template<> struct __fib_magazine<false> {
     if ( count == depth ) return false;
 #endif
     indices[count] = u8(slot);
-    slots[count++] = { p, &r };
+    pointers[count] = p;
+    runs[count++] = &r;
     return true;
   }
 
@@ -260,8 +266,8 @@ template<> struct __fib_magazine<false> {
   [[gnu::always_inline]] __fib_cached_slot
   take() noexcept
   {
-    const auto item = slots[--count];
-    return { item.ptr, item.run, indices[count] };
+    --count;
+    return { pointers[count], runs[count], indices[count] };
   }
 
   [[gnu::always_inline]] void
@@ -275,12 +281,13 @@ template<> struct __fib_magazine<false> {
   evict(const Predicate &inside) noexcept
   {
     for ( unsigned i = count; i--; ) {
-      const auto slot = slots[i];
-      if ( !inside(slot.run) ) continue;
-      --slot.run->used;
+      auto *run = runs[i];
+      if ( !inside(run) ) continue;
+      --run->used;
       const auto index = indices[i];
-      slot.run->vacant_bits[index / 64] |= u64{ 1 } << (index % 64);
-      slots[i] = slots[--count];
+      run->vacant_bits[index / 64] |= u64{ 1 } << (index % 64);
+      runs[i] = runs[--count];
+      pointers[i] = pointers[count];
       indices[i] = indices[count];
     }
   }
@@ -347,16 +354,23 @@ template<> struct __fib_magazine<true> {
   }
 };
 
+static_assert(micron::is_trivially_default_constructible_v<__fib_run>);
+
 struct __fib_window: __fib_region {
   __fib_window *next{}, *prev{};
   __fib_window *next_rank[__fib_rank_count]{}, *prev_rank[__fib_rank_count]{};
   __fib_tree tree{};
-  __fib_run runs[__fib_units]{};
+  __fib_run runs[__fib_units];
   u16 start[__fib_units]{};
   u16 runs_in_use{}, pages_in_use{};
   usize touched{};
-  unsigned layout{}, live_objects{};
+  unsigned layout, live_objects{};
   bool trim{}, retained{};      // retained windows count against the worker budget
+
+  explicit __fib_window(unsigned index) noexcept : layout(index)
+  {
+    for ( unsigned i = 0; i < __fib_layouts[layout].pages; ++i ) runs[i] = {};
+  }
 };
 
 inline bool

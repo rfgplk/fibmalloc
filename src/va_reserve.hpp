@@ -21,12 +21,11 @@
 
 #pragma once
 
-#include "config.hpp"
+#include "fib_gate.hpp"
 #include <micron/atomic/atomic.hpp>
 #include <micron/atomic/flag.hpp>
 #include <micron/memory/mman.hpp>
 #include <micron/memory/mmap_bits.hpp>
-#include <micron/mutex/locks/guard_lock.hpp>
 #include <micron/types.hpp>
 
 namespace abc
@@ -56,7 +55,7 @@ __va_reserve_once() noexcept
   if ( base ) return base;
 
   // another thread may have published the reservation while we waited
-  micron::free_guard<> guard{ &__va_init_lock };
+  __fib_lock_guard guard{ &__va_init_lock };
   base = __va_base.get(micron::memory_order_relaxed);
   if ( base ) return base;
 
@@ -94,6 +93,10 @@ __va_bump(usize rounded) noexcept
   for ( ;; ) {
     if ( off + rounded > __va_reservation_size ) [[unlikely]]
       return __va_bump_fail;
+    if constexpr ( !__default_multithread_safe ) {
+      __va_offset.store(off + rounded, micron::memory_order_relaxed);
+      return off;
+    }
     if ( __va_offset.compare_exchange_weak(off, off + rounded, micron::memory_order_acq_rel, micron::memory_order_acquire) ) return off;
   }
 }
@@ -102,7 +105,7 @@ inline u64
 __va_reuse(u32 want) noexcept
 {
   constexpr usize __none = ~static_cast<usize>(0);
-  micron::free_guard<> guard{ &__va_free_lock };
+  __fib_lock_guard guard{ &__va_free_lock };
   if ( want == 1 && __va_window_count ) return u64(__va_window_slots[--__va_window_count]) << __sheet_align_log2;
   usize best = __none;
   for ( usize i = __va_free_count; i-- > 0; ) {
@@ -189,7 +192,7 @@ __va_release(addr_t *slot, usize bytes) noexcept
     return;
   const u64 off = static_cast<u64>(si - bi);
   const u32 granules = static_cast<u32>(rounded >> __sheet_align_log2);
-  micron::free_guard<> guard{ &__va_free_lock };
+  __fib_lock_guard guard{ &__va_free_lock };
   if ( granules == 1 ) {
     __va_window_slots[__va_window_count++] = static_cast<u32>(off >> __sheet_align_log2);
     return;

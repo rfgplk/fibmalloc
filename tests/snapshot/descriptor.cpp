@@ -85,10 +85,13 @@ main()
   if ( field<bool>(w, detail.region_frozen) || field<bool>(w, detail.window_trim) != w->trim || detail.rank_count != abc::__fib_rank_count
        || detail.link_size != sizeof(abc::__fib_tree::link) || tree + detail.tree_links != reinterpret_cast<const byte *>(w->tree.links) )
     return 10;
-  if constexpr ( abc::__default_multithread_safe )
-    if ( !(detail.features & abc::inspection::pending) || detail.remote_capacity != abc::__fib_inbox_size
+  constexpr auto threaded = abc::inspection::pending | abc::inspection::quiescence;
+  if constexpr ( abc::__default_multithread_safe ) {
+    if ( (detail.features & threaded) != threaded || detail.remote_capacity != abc::__fib_inbox_size
          || detail.remote_tail_bytes != sizeof(u64) || field<usize>(w->owner, detail.remote_head) )
       return 11;
+  } else if ( (detail.features & threaded) || detail.remote_capacity || detail.arena_busy || detail.arena_requested )
+    return 12;
 #endif
   abc::dealloc(a);
   if ( live_slot(a) != 0 || live_slot(b) != 1 ) return 3;

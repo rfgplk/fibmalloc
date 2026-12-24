@@ -22,7 +22,7 @@ inline constexpr u64 free_lists = 1, redzones = 2, ledger = 4, history = 8, pend
 struct alignas(8) detail_descriptor {
   u32 magic = detail_magic;
   u16 version = detail_version, size = sizeof(detail_descriptor);
-  u64 features = free_lists | quiescence | frozen_sheets;
+  u64 features = free_lists | frozen_sheets;
   u32 pointer_bytes, roots_size, arena_size, arena_busy, arena_requested, overflow_owner;
   u32 region_frozen, region_outside, window_prev, window_live, window_trim, run_tier, run_dead, run_vacant, run_parked;
   u32 tree_links, link_size, link_next, link_prev, rank_count, layout_size, layout_pages;
@@ -54,8 +54,6 @@ struct __fib_detail_builder {
     d.pointer_bytes = sizeof(void *);
     d.roots_size = sizeof(inspection::detail_roots);
     d.arena_size = sizeof(__arena);
-    d.arena_busy = __builtin_offsetof(__arena, __gate.active);
-    d.arena_requested = __builtin_offsetof(__arena, __gate.requested);
     d.overflow_owner = __builtin_offsetof(__arena_node, owner);
     d.region_frozen = __builtin_offsetof(__fib_region, frozen);
     d.region_outside = __builtin_offsetof(__fib_region, outside);
@@ -82,7 +80,9 @@ struct __fib_detail_builder {
     if constexpr ( __default_multithread_safe ) {
       using queue = decltype(__arena::inbox);
       using cell = queue::__cell;
-      d.features |= inspection::pending;
+      d.features |= inspection::pending | inspection::quiescence;
+      d.arena_busy = __builtin_offsetof(__arena, __gate.active);
+      d.arena_requested = __builtin_offsetof(__arena, __gate.requested);
       d.remote_cells = __builtin_offsetof(__arena, inbox.__cells);
       d.remote_capacity = queue::capacity();
       d.remote_cell_size = sizeof(cell);

@@ -110,7 +110,7 @@ __fib_publish(__fib_region &range, bool active) noexcept
       micron::atom::store(&__fib_regions[i], active ? &range : nullptr, micron::atomic_release);
     return true;
   }
-  micron::free_guard<> guard{ &__fib_radix_lock };
+  __fib_lock_guard guard{ &__fib_radix_lock };
   return __fib_index_range(__fib_outside_root, __fib_top_shift, addr >> __sheet_align_log2, count,
                            active ? reinterpret_cast<uintptr_t>(&range) | 1u : 0);
 }

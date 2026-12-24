@@ -146,6 +146,16 @@ __reclaim_owner(micron::atomic_token<i32> &slot, i32 expected, i32 tid) noexcept
 [[gnu::cold, gnu::noinline]] inline __arena *
 __claim_arena_slow(void) noexcept
 {
+  if constexpr ( !__default_multithread_safe ) {
+    // Keep the inspection roots valid without claiming a slot or installing an exit hook.
+    auto *a = new (__arena_pool_storage) __arena();
+    __arena_pool[0] = a;
+    __arena_owner[0].store(__this_tid(), micron::memory_order_relaxed);
+    __arena_pool_next.store(1, micron::memory_order_release);
+    __tls_arena = a;
+    return a;
+  }
+
   if ( !micron::atom::load(&micron::__thread_exit_hook, micron::atomic_relaxed) ) {
     decltype(micron::__thread_exit_hook) empty = nullptr;
     micron::atom::compare_exchange(&micron::__thread_exit_hook, &empty, &__release_tls_arena, false, micron::atomic_release,
@@ -224,7 +234,8 @@ __current_arena(void) noexcept
   }
   a = __claim_arena_slow();
   if ( !a ) return nullptr;
-  (void)&__arena_releaser_tls;      // WARNING: registering the destructor can itself allocate
+  if constexpr ( __default_multithread_safe )
+    (void)&__arena_releaser_tls;      // WARNING: registering the destructor can itself allocate
   return a;
 }
 
@@ -264,13 +275,6 @@ __route_dealloc_slow(__arena *me, byte *p, usize sz) noexcept
   return true;
 }
 
-[[gnu::noinline]] static inline bool
-__route_dealloc_hint(__arena *me, byte *p, usize sz) noexcept
-{
-  if ( me->__hint_pop(p) ) return true;
-  return __route_dealloc_slow(me, p, sz);
-}
-
 [[gnu::always_inline]] static inline bool
 __route_dealloc(byte *p, usize sz) noexcept
 {
@@ -280,7 +284,8 @@ __route_dealloc(byte *p, usize sz) noexcept
   __fib_gate::owner access{ me->__gate };
   if ( me->__hot_pop(p) ) [[likely]]
     return true;
-  return __route_dealloc_hint(me, p, sz);
+  if ( me->__hint_pop(p) ) return true;
+  return __route_dealloc_slow(me, p, sz);
 }
 
 [[gnu::always_inline]] static inline bool

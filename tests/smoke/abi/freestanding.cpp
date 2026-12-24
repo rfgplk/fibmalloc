@@ -4,6 +4,10 @@
 
 #include <micron/cmalloc.hpp>
 
+#ifdef MICRON_ABC_SINGLE_THREADED
+static_assert(!abc::__default_multithread_safe);
+#endif
+
 namespace
 {
 // use only micron headers here so errno expands to micron's own TLS slot

@@ -50,6 +50,13 @@
 #include "config_amd64.hpp"
 #endif
 
+#if defined(MICRON_ABC_SINGLE_THREADED)
+#if defined(MICRON_ABC_MT)
+#error "MICRON_ABC_SINGLE_THREADED and MICRON_ABC_MT are mutually exclusive"
+#endif
+static_assert(!abc::__default_multithread_safe, "the selected profile must honor MICRON_ABC_SINGLE_THREADED");
+#endif
+
 #include "config_fib.hpp"
 
 #if defined(ABCMALLOC_DOCTOR_HELP)

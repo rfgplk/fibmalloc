@@ -53,6 +53,9 @@ inline constexpr usize __fib_guard = FIBMALLOC_GUARD_PAGES ? __system_pagesize :
 #define FIBMALLOC_RETAIN_BYTES_PER_WORKER 0
 #endif
 #endif
+#ifndef FIBMALLOC_BITMAP_REUSE
+#define FIBMALLOC_BITMAP_REUSE 1
+#endif
 #ifndef FIBMALLOC_RUN_BATCH
 #define FIBMALLOC_RUN_BATCH 0
 #endif
@@ -75,6 +78,7 @@ inline constexpr bool __fib_pointer_inbox = sizeof(usize) == sizeof(u64) && __de
 static_assert(FIBMALLOC_INBOX_SIZE >= 2 && !(FIBMALLOC_INBOX_SIZE & (FIBMALLOC_INBOX_SIZE - 1)),
               "FIBMALLOC_INBOX_SIZE must be a power of two of at least two entries");
 static_assert(FIBMALLOC_RETAIN_BYTES_PER_WORKER >= 0 && FIBMALLOC_RETAIN_BYTES_PER_WORKER <= ~usize{});
+static_assert(FIBMALLOC_BITMAP_REUSE == 0 || FIBMALLOC_BITMAP_REUSE == 1);
 static_assert(FIBMALLOC_RUN_BATCH == 0 || FIBMALLOC_RUN_BATCH == 1);
 static_assert(FIBMALLOC_SUBTREE_RECLAIM == 0 || FIBMALLOC_SUBTREE_RECLAIM == 1);
 static_assert(FIBMALLOC_RUN_HINT_COUNT > 0 && FIBMALLOC_RUN_HINT_COUNT <= ~0u
@@ -104,17 +108,18 @@ inline constexpr usize __fib_bytes_per_worker = FIBMALLOC_BYTES_PER_WORKER;
 inline constexpr usize __fib_retain_bytes = FIBMALLOC_RETAIN_BYTES_PER_WORKER;
 inline constexpr unsigned __fib_hint_count = FIBMALLOC_RUN_HINT_COUNT;
 inline constexpr usize __fib_inbox_size = FIBMALLOC_INBOX_SIZE;
+inline constexpr bool __fib_bitmap_reuse = FIBMALLOC_BITMAP_REUSE;
 inline constexpr bool __fib_run_batch = FIBMALLOC_RUN_BATCH;
 inline constexpr bool __fib_subtree_reclaim = FIBMALLOC_SUBTREE_RECLAIM;
 inline constexpr usize __fib_classes = 129;
 inline constexpr usize __fib_class_demand[__fib_classes] = FIBMALLOC_CLASS_DEMAND;
 
-inline constexpr bool __fib_provisioned = [] {
-  if ( __fib_bytes_per_worker ) return true;
+inline constexpr bool __fib_has_class_demand = [] {
   for ( auto count : __fib_class_demand )
     if ( count ) return true;
   return false;
 }();
+inline constexpr bool __fib_provisioned = __fib_bytes_per_worker || __fib_has_class_demand;
 
 #if defined(__micron_freestanding)
 inline u32 __oom_budget{};

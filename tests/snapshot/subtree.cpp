@@ -18,8 +18,8 @@ main()
   for ( usize offset = 0; offset < grant.len; offset += abc::__fib_unit ) grant.ptr[offset] = 79;
   if ( !arena.present(reinterpret_cast<addr_t *>(anchor)) || anchor[0] != 123 || !node || quarantined.node != node ) return 3;
   unsigned runs = 0, pages = 0;
-  for ( const auto &r : w.runs )
-    if ( r.node ) {
+  for ( unsigned i = 0; i < abc::__fib_layouts[w.layout].pages; ++i )
+    if ( const auto &r = w.runs[i]; r.node ) {
       auto shape = abc::__fib_topology.nodes[r.node];
       if ( w.tree.state[r.node] != abc::__fib_tree::occupied ) return 4;
       ++runs;

@@ -42,7 +42,11 @@ policies = [
     "-DFIBMALLOC_RUN_HINT_COUNT=1024u",
 ]
 cases = targets + [
-    (name + "-policies", cxx, [*flags, *policies], start, emu)
+    (name + suffix, cxx, [*flags, *options], start, emu)
+    for suffix, options in (
+        ("-policies", policies),
+        ("-single", ["-DMICRON_ABC_SINGLE_THREADED"]),
+    )
     for name, cxx, flags, start, emu in targets
 ]
 for suffix, options in (

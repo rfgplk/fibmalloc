@@ -25,9 +25,11 @@ main()
   constexpr auto allowed = FIBMALLOC_RETAIN_BYTES_PER_WORKER / full;
   static_assert(allowed == 0 || allowed == 3);
   byte *backing[3]{}, *survivor{};
+  abc::__arena *owner{};
   int result = 0;
   std::thread first([&] {
     auto *arena = abc::__current_arena();
+    owner = arena;
     byte *held[2048]{};
     unsigned n = 0, found = 0;
     for ( ; n < 2048; ) {
@@ -74,6 +76,11 @@ main()
   if ( result || !allowed ) return result;
   if ( !abc::__fib_lookup(survivor) || survivor[0] != 79 || abc::__fib_lookup(backing[1]) || resident(backing[1]) ) return 7;
   std::thread reused([&] {
+    // A free alone posts to the idle owner's inbox. Claim the shard to exercise worker-exit cleanup.
+    if ( abc::__current_arena() != owner ) {
+      result = 10;
+      return;
+    }
     if ( !abc::is_present(survivor) || survivor[0] != 79 ) result = 8;
     abc::dealloc(survivor);
   });

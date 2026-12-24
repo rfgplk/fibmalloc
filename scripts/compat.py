@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """check c linkage and ownership across translation units and run the allocator regressions"""
 
-import os
 import json
+import os
 import subprocess
+
 from prepare import BIN, BUILD, ROOT, prepare
 
 dest = BIN / "compat"
@@ -24,9 +25,18 @@ def symbols(file):
     }
 
 
-exports = set(
-    "malloc free calloc realloc aligned_alloc posix_memalign memalign valloc pvalloc __boot_abcmalloc".split()
-)
+exports = {
+    "malloc",
+    "free",
+    "calloc",
+    "realloc",
+    "aligned_alloc",
+    "posix_memalign",
+    "memalign",
+    "valloc",
+    "pvalloc",
+    "__boot_abcmalloc",
+}
 cxx = os.environ.get("CXX", "g++")
 worker_policies = [
     "-DFIBMALLOC_RUN_BATCH=1",
@@ -48,6 +58,7 @@ baseline = None
 for profile, backend, policies in [
     ("abc", "abc", []),
     ("fib", "fib", []),
+    ("fib-single", "fib", ["-DMICRON_ABC_SINGLE_THREADED"]),
     ("fib-policies", "fib", worker_policies),
 ]:
     base = prepare(backend)
@@ -157,7 +168,16 @@ for name, defs in [
     ("tree", ["-DFIBMALLOC_GUARD_PAGES=1", "-DMICRON_NO_SIMD"]),
     ("descriptor", []),
     ("descriptor", [*worker_policies, "-DMICRON_ABC_INSPECT_DETAILS"]),
+    ("descriptor", ["-DMICRON_ABC_SINGLE_THREADED", "-DMICRON_ABC_INSPECT_DETAILS"]),
+    (
+        "single_thread",
+        ["-DMICRON_ABC_SINGLE_THREADED", "-DMICRON_ABC_VA_RESERVE_SIZE=2097152u"],
+    ),
     ("external", []),
+    ("bitmap", []),
+    ("bitmap", ["-DFIBMALLOC_BITMAP_REUSE=0"]),
+    ("bitmap", ["-DFIBMALLOC_CLASS_DEMAND={0,1}"]),
+    ("bitmap", ["-DFIBMALLOC_RUN_BATCH=1"]),
     ("reuse", []),
     ("reuse", ["-DFIBMALLOC_RUN_HINT_COUNT=1"]),
     ("reuse", worker_policies),
@@ -249,10 +269,13 @@ checks = [
     "read-only ELF geometry in executable and shared library",
     "descriptor offsets resolve live and freed slots",
     "empty registry lookups skip the guard and registered ranges remain visible across workers",
+    "single-thread build skips allocator locks, thread hooks and remote frees",
+    "single-thread C linkage, weak ELF exports and descriptor flags",
     "policy build preserves C linkage, weak ELF exports and descriptor offsets",
     "selective reclaim protects a queued live grant, a quarantined run and configured class demand",
     "run-local batch reservations remain invisible until allocation and survive remote overflow and freeze",
     "retention budgets round down to whole backings and release idle windows at worker exit and explicit relinquish",
+    "bitmap selection, vacancy words, retirement, freeze and class demand",
     "1-, 256- and 1024-entry run hint tables validate slot boundaries, liveness and window eviction",
     "ordinary polls bound shallow rings and service backlogs and overflow",
     "full remote queues across counter wrap",
@@ -275,5 +298,5 @@ checks = [
     "stable ID full-payload random teardown",
 ]
 (dest / "report.json").write_text(
-    json.dumps([dict(test=name, passed=True) for name in checks], indent=2) + "\n"
+    json.dumps([{"test": name, "passed": True} for name in checks], indent=2) + "\n"
 )

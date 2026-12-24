@@ -51,7 +51,9 @@ private:
     }
   } hot{};
 
-  uintptr_t last_magazine_ptr{};
+  static constexpr unsigned class_count = __fib_classes_by_size.count;
+  u32 active_classes{};
+  uintptr_t last_small_ptr{};
 
   __fib_window *windows{}, *standby{};
   __fib_window *ranks[__fib_rank_count]{};
@@ -69,7 +71,8 @@ private:
 #endif
   }
   u16 parked_count[__fib_rank_count]{};
-  __fib_run *active[__fib_classes]{}, *vacant[__fib_classes]{}, *parked[__fib_rank_count]{}, *quarantined[__fib_rank_count]{};
+  __fib_run *active[class_count]{}, *vacant[class_count]{};
+  __fib_run *parked[__fib_rank_count]{}, *quarantined[__fib_rank_count]{};
   __fib_direct *large{}, *idle_direct{}, *retired_direct{}, *direct_cache[sizeof(usize) * 8]{};
   __fib_window *idle_window{};
   __fib_region spare{};
@@ -106,11 +109,14 @@ private:
     hints[hint_index(page)] = { page + 1, r };
   }
 
-  __fib_magazine<__fib_run_batch> recent[__fib_classes_by_size.count]{};
+  __fib_magazine<__fib_run_batch> recent[class_count]{};
   static constexpr bool hot_enabled
       = !__default_enforce_provenance && !__fib_doctor && !__default_collect_stats && __default_per_class_free_cache
         && !__default_persistent_mode && !__default_launder && !__default_redzone && !__default_zero_on_alloc && !__default_zero_on_free
         && !__default_poison_on_free && !__default_full_on_free && !__default_sanitize && !__default_oom_enable;
+  // Keep explicit provisioning and tier limits tied to the requested class.
+  static constexpr bool bitmap_reuse
+      = hot_enabled && __fib_bitmap_reuse && !__fib_has_class_demand && !ABC_FIB_SHEET_LIMITS && !ABC_FIB_CACHE_LIMITS;
   static constexpr usize window_limit = initial_windows + 8 + (hot_enabled ? retain_budget / (__fib_units * __fib_unit) : 0);
   __mpsc_free_queue<__fib_inbox_size, __fib_pointer_inbox> inbox{};
   micron::atomic_token<usize> pending{ 0 };
@@ -168,15 +174,14 @@ private:
   {
     if ( !standby ) {
       auto *w = idle_window;
-      if ( w ) {
+      if ( w )
         idle_window = w->next;
-        new (w) __fib_window{};
-      } else
-        w = metadata<__fib_window>();
+      else
+        w = __fib_map_metadata<__fib_window>();
       if ( !w ) [[unlikely]]
         return false;
       while ( __fib_layouts[next_layout].max_rank < minimum_rank ) ++next_layout;
-      w->layout = next_layout;
+      new (w) __fib_window(next_layout);
       w->trim = !__default_persistent_mode && window_count >= initial_windows + 8;
       const usize bytes = usize(__fib_layouts[w->layout].pages) * __fib_unit;
       if constexpr ( hot_enabled && retain_budget )
@@ -241,8 +246,10 @@ private:
     if ( r.prev )
       r.prev->next = r.next;
     else
-      active[r.cls] = r.next;
+      active[r.magazine] = r.next;
     if ( r.next ) r.next->prev = r.prev;
+    if constexpr ( bitmap_reuse )
+      if ( !active[r.magazine] ) active_classes &= ~(1u << r.magazine);
     r.prev = r.next = nullptr;
     r.listed = false;
   }
@@ -250,9 +257,10 @@ private:
   void
   list_run(__fib_run &r) noexcept
   {
-    r.next = active[r.cls];
+    r.next = active[r.magazine];
     if ( r.next ) r.next->prev = &r;
-    active[r.cls] = &r;
+    active[r.magazine] = &r;
+    if constexpr ( bitmap_reuse ) active_classes |= 1u << r.magazine;
     r.listed = true;
   }
 
@@ -330,7 +338,8 @@ private:
   {
     unsigned count = 0;
     for ( auto *w = windows; w; w = w->next ) {
-      for ( const auto &r : w->runs ) {
+      for ( unsigned page = 0; page < __fib_layouts[w->layout].pages; ++page ) {
+        const auto &r = w->runs[page];
         if ( !r.node || r.tier != tier ) continue;
         ++count;
         if ( !w->frozen && (w->tree.mask & (~0u << rank)) ) choice = w;
@@ -472,7 +481,7 @@ private:
       }
     }
     if ( hot.run == &r ) hot = {};
-    if ( r.cls && vacant[r.cls] == &r ) vacant[r.cls] = nullptr;
+    if ( r.cls && vacant[r.magazine] == &r ) vacant[r.magazine] = nullptr;
     if ( r.listed ) unlink_run(r);
     for ( unsigned i = node.start; i < unsigned(node.start) + units; ++i ) micron::atom::store(&w.start[i], u16(0), micron::atomic_release);
     const auto before = w.tree.mask;
@@ -538,11 +547,11 @@ private:
   {
     r.vacant_bits[slot / 64] |= u64{ 1 } << (slot % 64);
     if ( !--r.used && !r.retired ) {
-      if ( vacant[r.cls] && vacant[r.cls] != &r ) {
+      if ( vacant[r.magazine] && vacant[r.magazine] != &r ) {
         release_run(r);
         return;
       }
-      vacant[r.cls] = &r;
+      vacant[r.magazine] = &r;
     }
     if ( !r.listed ) list_run(r);
   }
@@ -552,7 +561,7 @@ private:
   {
     if ( r.set(slot, false) )
       purge(*r.window);
-    else if ( !ABC_FIB_CACHE_LIMITS && reinterpret_cast<uintptr_t>(p) == last_magazine_ptr && !hot.available && !r.trim ) [[unlikely]]
+    else if ( !ABC_FIB_CACHE_LIMITS && reinterpret_cast<uintptr_t>(p) == last_small_ptr && !hot.available && !r.trim ) [[unlikely]]
       hot.bind(p, r, slot, __fib_classes_by_size.requests[r.cls - 1], true);
     else
       store_slot(p, r, slot);
@@ -565,11 +574,10 @@ private:
     if ( !recent[r.magazine].put(p, r, slot) ) vacate_slot(r, slot);
   }
 
-  [[gnu::noinline]] chunk
+  [[gnu::always_inline]] chunk
   take_slot(__fib_run *r, usize requested = 0) noexcept
   {
-    const auto cls = r->cls;
-    if ( vacant[cls] == r ) vacant[cls] = nullptr;
+    if ( vacant[r->magazine] == r ) vacant[r->magazine] = nullptr;
     unsigned word = 0;
     auto bits = r->unused(0);
     if ( !bits ) {
@@ -582,22 +590,26 @@ private:
       recent[r->magazine].refill(*r, word, rest);
     else
       r->vacant_bits[word] = rest;
+    // A batch refill can move the entire remainder out of the run.
+    const auto left = hot_enabled && __fib_run_batch ? r->unused(word) : rest;
     r->lengths.put(slot, requested);
     r->set(slot, true);
-    if ( ++r->used + r->retired == r->slots ) unlink_run(*r);
+    ++r->used;
+    if ( !left && (word || !r->unused(1)) ) unlink_run(*r);
     auto *p = r->address + usize(slot) * r->stride;
-    if constexpr ( hot_enabled ) {
-      if ( hot.available ) spill_hot();
-      hot.bind(p, *r, slot, __fib_classes_by_size.requests[cls - 1], false);
-    }
+    if constexpr ( hot_enabled ) last_small_ptr = reinterpret_cast<uintptr_t>(p);
     return { p, r->lengths.get(slot, r->capacity) };
   }
 
   [[gnu::always_inline]] chunk
-  small(u8 cls, usize n) noexcept
+  small(usize n) noexcept
   {
-    auto *r = active[cls];
-    if ( !r ) r = new_small(cls);
+    // Temporal allocation can enter here without passing through push.
+    if constexpr ( hot_enabled )
+      if ( hot.available ) spill_hot();
+    const auto entry = __fib_classes_by_size.entries[(n - 1) / 32];
+    auto *r = active[entry.magazine];
+    if ( !r ) r = new_small(entry.cls);
     return r ? take_slot(r, n) : chunk{};
   }
 
@@ -870,11 +882,11 @@ private:
         quarantine_run(*r);
         return true;
       }
-      if ( !r->used && (w.frozen || (!r->retired && vacant[r->cls] && vacant[r->cls] != r)) ) {
+      if ( !r->used && (w.frozen || (!r->retired && vacant[r->magazine] && vacant[r->magazine] != r)) ) {
         release_run(*r);
         return true;
       }
-      if ( !r->used && !r->retired ) vacant[r->cls] = r;
+      if ( !r->used && !r->retired ) vacant[r->magazine] = r;
       if ( !r->listed && !w.frozen && r->used + r->retired < r->slots ) list_run(*r);
       return true;
     }
@@ -907,7 +919,7 @@ private:
     if ( standby && !(++cadence & 31) ) prepare_window(8);
     chunk c;
     if ( n < __fib_unit )
-      c = small(__fib_classes_by_size.entries[(n - 1) / 32].cls, n);
+      c = small(n);
     else if ( n <= __fib_direct_limit - __fib_diagnostic )
       c = whole(__fib_ranks.entries[(n + __fib_diagnostic + __fib_unit - 1) / __fib_unit], n);
     else
@@ -1013,14 +1025,15 @@ public:
     if ( provisioned ) return true;
     while ( window_count < initial_windows )
       if ( !prepare_window(__fib_units) ) return false;
-    for ( ; hint_class < __fib_classes; ++hint_class ) {
-      while ( hint_filled < __fib_class_demand[hint_class] ) {
-        auto *run = new_small(hint_class);
-        if ( !run ) return false;
-        hint_filled += micron::min(__fib_class_demand[hint_class] - hint_filled, usize(run->slots));
+    if constexpr ( __fib_has_class_demand )
+      for ( ; hint_class < __fib_classes; ++hint_class ) {
+        while ( hint_filled < __fib_class_demand[hint_class] ) {
+          auto *run = new_small(hint_class);
+          if ( !run ) return false;
+          hint_filled += micron::min(__fib_class_demand[hint_class] - hint_filled, usize(run->slots));
+        }
+        hint_filled = 0;
       }
-      hint_filled = 0;
-    }
     provisioned = true;
     return true;
   }
@@ -1030,10 +1043,7 @@ private:
   push_uncached(usize n) noexcept
   {
     if constexpr ( hot_enabled ) {
-      if ( n && n < __fib_unit ) {
-        const auto cls = __fib_classes_by_size.entries[(n - 1) / 32].cls;
-        if ( auto *r = active[cls] ) return take_slot(r);
-      } else if ( n >= __fib_unit && n <= __fib_direct_limit ) {
+      if ( n >= __fib_unit && n <= __fib_direct_limit ) {
         const auto rank = __fib_ranks.entries[(n + __fib_unit - 1) / __fib_unit];
         if ( auto *r = parked[rank] ) return take_parked(*r, rank);
       }
@@ -1056,14 +1066,26 @@ public:
       if ( n && n < __fib_unit ) {
         if ( hot.available ) [[unlikely]]
           spill_hot();
-        auto &cache = recent[__fib_classes_by_size.entries[(n - 1) / 32].magazine];
+        const auto bucket = (n - 1) / 32;
+        // The first sixteen classes have no gaps between consecutive 32-byte sizes.
+        const auto index = bucket < 16 ? bucket : __fib_classes_by_size.entries[bucket].magazine;
+        auto &cache = recent[index];
         if ( !cache.empty() ) [[likely]] {
           const auto entry = cache.take();
           entry.run->set(entry.slot, true);
           // build the full cache entry only if this slot comes straight back
-          last_magazine_ptr = reinterpret_cast<uintptr_t>(entry.ptr);
+          last_small_ptr = reinterpret_cast<uintptr_t>(entry.ptr);
           return { entry.ptr, entry.run->capacity };
         }
+        auto *r = active[index];
+        if ( !r ) {
+          if constexpr ( !bitmap_reuse ) return allocate(n);
+          // Match only on a miss so an exact hit needs no bit scan.
+          const auto matches = active_classes & __fib_classes_by_size.compatible[bucket];
+          if ( !matches ) return allocate(n);
+          r = active[micron::countr_zero(matches)];
+        }
+        return take_slot(r);
       }
     }
     return push_uncached(n);
@@ -1338,7 +1360,7 @@ public:
           r.parked = false;
           --parked_count[rank];
         }
-        if ( r.cls && vacant[r.cls] == &r ) vacant[r.cls] = nullptr;
+        if ( r.cls && vacant[r.magazine] == &r ) vacant[r.magazine] = nullptr;
         if ( quarantined[rank] == &r ) quarantined[rank] = nullptr;
       }
     if constexpr ( Whole )
@@ -1366,8 +1388,8 @@ public:
     r->frozen = true;
     if ( !r->direct && !__default_persistent_mode ) {
       auto &w = *static_cast<__fib_window *>(r);
-      for ( auto &run : w.runs )
-        if ( run.node && !run.used ) release_run(run);
+      for ( unsigned page = 0; page < __fib_layouts[w.layout].pages; ++page )
+        if ( auto &run = w.runs[page]; run.node && !run.used ) release_run(run);
     }
     return true;
   }
@@ -1417,8 +1439,8 @@ public:
   purge(__fib_window &w, bool recycle = true) noexcept
   {
     evict(w);
-    for ( auto &run : w.runs )
-      if ( run.node )
+    for ( unsigned page = 0; page < __fib_layouts[w.layout].pages; ++page )
+      if ( auto &run = w.runs[page]; run.node )
         account(tier_bytes[run.tier], tier_bytes[run.tier] - usize(__fib_topology.sizes[__fib_topology.nodes[run.node].rank]) * __fib_unit);
     discard_window(w, recycle);
   }
@@ -1426,6 +1448,7 @@ public:
   bool
   __remote_push(byte *p, usize size, __fib_region *range = nullptr) noexcept
   {
+    if constexpr ( !__default_multithread_safe ) return false;
     if ( inbox.push(p, size) ) [[likely]]
       return true;
     if ( !range ) range = __fib_lookup(p);
@@ -1488,6 +1511,7 @@ public:
   u32
   __remote_drain() noexcept
   {
+    if constexpr ( !__default_multithread_safe ) return 0;
     return drain_remote<64>();
   }
 

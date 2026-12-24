@@ -7,19 +7,43 @@
 #include <micron/bits/__pause.hpp>
 #include <micron/linux/sys/system.hpp>
 #include <micron/mutex/locks/guard_lock.hpp>
+#include <micron/type_traits.hpp>
 
 namespace abc
 {
+struct __fib_no_lock {
+  explicit __fib_no_lock(micron::atomic_flag *) noexcept { }
+};
+
+using __fib_lock_guard = micron::conditional_t<__default_multithread_safe, micron::free_guard<>, __fib_no_lock>;
+
 // freeze_sheet and relinquish can borrow a shard while the owner sleeps
 // membarrier lets the borrower pay for the hardware fence
-// fall back to fencing on both sides if registration fails
+// use fences on both sides when the kernel lacks private expedited barriers
 class __fib_gate
 {
   friend struct __fib_detail_builder;
   static constexpr int private_expedited = 1 << 3, register_expedited = 1 << 4;
   micron::atomic_flag borrowers{};
   u8 active{}, requested{};
-  const bool expedited = __default_multithread_safe && micron::posix::membarrier(register_expedited, 0, 0) == 0;
+  static bool
+  supports_expedited() noexcept
+  {
+    const auto commands = micron::posix::membarrier(0, 0, 0);
+    constexpr int needed = register_expedited | private_expedited;
+    return commands >= 0 && (commands & needed) == needed;
+  }
+
+  const bool expedited = __default_multithread_safe && supports_expedited();
+
+  static bool
+  fence_owner() noexcept
+  {
+    // Registration synchronizes all threads in the process. Defer it until the first
+    // exclusive operation and reuse the registration across arenas.
+    if ( micron::posix::membarrier(private_expedited, 0, 0) == 0 ) return true;
+    return micron::posix::membarrier(register_expedited, 0, 0) == 0 && micron::posix::membarrier(private_expedited, 0, 0) == 0;
+  }
 
   [[gnu::always_inline]] u8
   request_on_entry() noexcept
@@ -72,7 +96,7 @@ public:
   class exclusive
   {
     __fib_gate &g;
-    micron::free_guard<> lock;
+    __fib_lock_guard lock;
     bool acquired{ true };
 
   public:
@@ -82,7 +106,7 @@ public:
         micron::atom::store(&g.requested, u8{ 1 }, micron::atomic_release);
         if ( !g.expedited )
           micron::atom::thread_fence(micron::atomic_seq_cst);
-        else if ( micron::posix::membarrier(private_expedited, 0, 0) != 0 ) {
+        else if ( !fence_owner() ) {
           acquired = false;
           return;
         }
@@ -96,7 +120,10 @@ public:
       return acquired;
     }
 
-    ~exclusive() { micron::atom::store(&g.requested, u8{}, micron::atomic_release); }
+    ~exclusive()
+    {
+      if constexpr ( __default_multithread_safe ) micron::atom::store(&g.requested, u8{}, micron::atomic_release);
+    }
 
     exclusive(const exclusive &) = delete;
     exclusive &operator=(const exclusive &) = delete;
