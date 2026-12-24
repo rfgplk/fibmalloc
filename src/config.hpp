@@ -23,11 +23,27 @@
 
 #include "version.hpp"
 
+// NOTE: only explicit abc limits override the window and magazine defaults
+#if defined(MICRON_ABC_CACHE_SLOTS_PRECISE) || defined(MICRON_ABC_CACHE_SLOTS_SMALL) || defined(MICRON_ABC_CACHE_SLOTS_MEDIUM)             \
+    || defined(MICRON_ABC_CACHE_SLOTS_LARGE)
+#define ABC_FIB_CACHE_LIMITS 1
+#else
+#define ABC_FIB_CACHE_LIMITS 0
+#endif
+#if defined(MICRON_ABC_MAX_SHEETS_PRECISE) || defined(MICRON_ABC_MAX_SHEETS_SMALL) || defined(MICRON_ABC_MAX_SHEETS_MEDIUM)                \
+    || defined(MICRON_ABC_MAX_SHEETS_LARGE) || defined(MICRON_ABC_MAX_SHEETS_HUGE)
+#define ABC_FIB_SHEET_LIMITS 1
+#else
+#define ABC_FIB_SHEET_LIMITS 0
+#endif
+
 // a custom profile has to supply all the constants used by the allocator
 #if defined(ABCMALLOC_CONFIG_HEADER)
 #include ABCMALLOC_CONFIG_HEADER
 #elif defined(__ABC_AMD64)
 #include "config_amd64.hpp"
+#elif defined(__ABC_ENTERPRISE)
+#include "config_enterprise.hpp"
 #elif defined(__ABC_EMBED)
 #include "config_embed.hpp"
 #else

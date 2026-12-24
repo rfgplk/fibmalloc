@@ -173,7 +173,10 @@ constexpr static const float __default_oom_limit_error = 0.08f;
 constexpr static const u32 __default_oom_check_interval = 256;
 
 // check that the address belongs to the allocator
-constexpr static const bool __default_enforce_provenance = false;
+#ifndef MICRON_ABC_ENFORCE_PROVENANCE
+#define MICRON_ABC_ENFORCE_PROVENANCE false
+#endif
+constexpr static const bool __default_enforce_provenance = MICRON_ABC_ENFORCE_PROVENANCE;
 
 // allow reuse in every tier
 constexpr static const bool __tombstone_precise = false;
@@ -202,8 +205,14 @@ static_assert(!(__default_persistent_mode && __default_per_class_free_cache),
               "abcmalloc: persistent mode requires __default_per_class_free_cache off (it regrants freed blocks).");
 
 constexpr static const bool __default_debug_notices = false;
-constexpr static const bool __default_zero_on_alloc = false;
-constexpr static const bool __default_zero_on_free = false;
+#ifndef MICRON_ABC_ZERO_ON_ALLOC
+#define MICRON_ABC_ZERO_ON_ALLOC false
+#endif
+constexpr static const bool __default_zero_on_alloc = MICRON_ABC_ZERO_ON_ALLOC;
+#ifndef MICRON_ABC_ZERO_ON_FREE
+#define MICRON_ABC_ZERO_ON_FREE false
+#endif
+constexpr static const bool __default_zero_on_free = MICRON_ABC_ZERO_ON_FREE;
 constexpr static const bool __default_full_on_free = false;
 constexpr static const bool __default_sanitize = false;
 constexpr static const byte __default_sanitize_with_on_alloc = 0xcc;
@@ -218,19 +227,29 @@ constexpr static const byte __default_double_free_action = 2;
 // 0 ignore  1 report  2 abort
 
 #ifndef MICRON_ABC_GUARD_ARENA_METADATA
+#if defined(ABCMALLOC_DOCTOR_HELP)
 #define MICRON_ABC_GUARD_ARENA_METADATA true
+#else
+#define MICRON_ABC_GUARD_ARENA_METADATA false
+#endif
 #endif
 constexpr static const bool __default_guard_arena_metadata = MICRON_ABC_GUARD_ARENA_METADATA;
 // protect the end of the metadata mapping
 
 constexpr static const bool __default_check_alignment = false;
 
-constexpr static const bool __default_poison_on_free = false;
+#ifndef MICRON_ABC_POISON_ON_FREE
+#define MICRON_ABC_POISON_ON_FREE false
+#endif
+constexpr static const bool __default_poison_on_free = MICRON_ABC_POISON_ON_FREE;
 // fill released bytes to expose stale reads
 
 constexpr static const byte __default_poison_byte = 0x7B;
 
-constexpr static const bool __default_redzone = false;
+#ifndef MICRON_ABC_REDZONE
+#define MICRON_ABC_REDZONE false
+#endif
+constexpr static const bool __default_redzone = MICRON_ABC_REDZONE;
 
 constexpr static const byte __default_redzone_byte = 0xC1;
 // keep a multiple of __rz_min_align

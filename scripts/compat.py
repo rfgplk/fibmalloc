@@ -114,6 +114,8 @@ for profile, backend, policies in [
             )
             assert "A" in geometry.split()[5] and "W" not in geometry.split()[5]
             assert ".micron.fibmalloc.roots " in output
+            assert ".micron.fibmalloc.details" not in output
+            assert not any("3abc6doctor" in name for name, *_ in symbols(binary))
     for guard in ["ABCMALLOC_DISABLE", "__micron_sanitizer_owns_heap"]:
         obj = dest / (profile + "-" + guard + ".o")
         run(
@@ -129,12 +131,32 @@ for profile, backend, policies in [
         assert not {s[0] for s in symbols(obj)}.intersection(
             exports - {"__boot_abcmalloc"}
         )
+rescue = [
+    "-DABCMALLOC_DOCTOR_HELP",
+    "-DABCMALLOC_DOCTOR_RESCUE",
+    "-DMICRON_ABC_INSPECT_DETAILS",
+    "-DMICRON_ABC_INSPECT_HISTORY",
+    "-DMICRON_ABC_VA_RESERVE_SIZE=2097152U",
+    "-fno-omit-frame-pointer",
+]
+limits = [
+    "-DMICRON_ABC_GUARD_ARENA_METADATA=true",
+    "-DMICRON_ABC_CACHE_SLOTS_PRECISE=0",
+    "-DMICRON_ABC_MAX_SHEETS_MEDIUM=1",
+    "-DMICRON_ABC_MAX_SHEETS_HUGE=1",
+]
 for name, defs in [
+    ("doctor", ["-DABCMALLOC_DOCTOR_HELP", "-fno-omit-frame-pointer"]),
+    ("doctor", [*rescue, "-DMICRON_ABC_REDZONE=true"]),
+    ("doctor", [*rescue, "-DABCMALLOC_DOCTOR_RESCUE_CONSERVATIVE"]),
+    ("limits", limits),
+    ("limits", [*limits, "-DFIBMALLOC_RUN_BATCH=1"]),
+    ("limits", [*limits, "-D__ABC_ENTERPRISE", "-DMICRON_ABC_ENFORCE_PROVENANCE=true"]),
     ("tree", []),
     ("tree", ["-DFIBMALLOC_GUARD_PAGES=0"]),
     ("tree", ["-DFIBMALLOC_GUARD_PAGES=1", "-DMICRON_NO_SIMD"]),
     ("descriptor", []),
-    ("descriptor", worker_policies),
+    ("descriptor", [*worker_policies, "-DMICRON_ABC_INSPECT_DETAILS"]),
     ("external", []),
     ("reuse", []),
     ("reuse", ["-DFIBMALLOC_RUN_HINT_COUNT=1"]),
@@ -221,6 +243,9 @@ checks = [
     "same C object linked to both shared libraries",
     "C allocations resolve to linked provider across translation units",
     "native ELF descriptor and allocator exclusivity",
+    "ordinary binaries omit Doctor and extended inspection",
+    "owner-only Doctor repair, conservative rescue and quarantine",
+    "trailing metadata guards, strict provenance and tier limits",
     "read-only ELF geometry in executable and shared library",
     "descriptor offsets resolve live and freed slots",
     "empty registry lookups skip the guard and registered ranges remain visible across workers",

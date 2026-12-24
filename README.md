@@ -196,6 +196,8 @@ g++ -std=c++23 -O2 -pthread -I.build/fib -DMICRON_ABCMALLOC_STD=1 example.cpp -o
 
 The generated `.build/fib` tree refers back to this checkout. Only micron is needed for this step. Edit `src/` and rebuild every translation unit that uses the allocator. For the standalone installation, rerun the installer after editing the headers.
 
+For the micron 1.11 migration, see the [ABC compatibility review](COMPATIBILITY.md). It covers Doctor repair and quarantine, sheet operations, configuration differences and [how to read Fibonacci windows](COMPATIBILITY.md#reading-a-fibmalloc-heap). Diagnostic checks require `ABCMALLOC_DOCTOR_HELP`. Add `MICRON_ABC_INSPECT_DETAILS` to publish additional inspection offsets.
+
 ###### Freestanding Linux
 
 Prepare the integration tree above first. On amd64, use micron's startup files and its include tree together.
@@ -234,6 +236,7 @@ python3 scripts/run_vs.py --list
 
 scripts/guarded.sh python3 scripts/run_benches.py --quick
 scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
+scripts/guarded.sh python3 scripts/run_vs.py threads --allocator abc --save worker-comparison
 scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
 scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
 scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
@@ -245,6 +248,7 @@ With no names, the runners cover the regular groups below. Use `--quick` to try 
 | --- | --- |
 | `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
 | `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
+| `threads` (opt-in) | One worker, two local workers and two workers exchanging batches. Each tests 32 B, mixed 1–512 B and 4 KiB requests. Choose individual cases with repeatable `--thread-trace`. Set two distinct CPUs with `--cpu` and `--other-cpu` or allow automatic selection. |
 | `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
 | `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
 | `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
@@ -280,7 +284,7 @@ The shard tracks free nodes at each rank. A compile-time table tells it how many
 
 On the ordinary cache-enabled path, an exhausted rank above eight pages can reclaim a retained window with no live slots. The search visits up to eight window links and examines up to two candidate windows. It preserves frozen windows, temporal and quarantined runs, and runs for explicitly provisioned slot classes. Returning cached runs to the Fibonacci tree lets their siblings coalesce on already prefaulted pages.
 
-A remote free normally posts to the owner's inbox. When the inbox fills, producers share a per-arena spin lock to update bitmaps embedded in the run or dedicated mapping. Increasing the inbox size can absorb larger bursts while the owner waits. The owner processes at most 64 items per ordinary drain.
+A remote free normally posts to the owner's inbox. When the inbox fills, producers share a per-arena spin lock to update bitmaps embedded in the run or dedicated mapping. Increasing the inbox size can absorb larger bursts while the owner waits. An ordinary drain processes at most 64 items. On the cache-enabled path the owner normally polls for one or two releases. With at least eight spills it handles up to four releases every second arena lookup, sharing a lock acquisition across two spills.
 
 At normal thread exit the owner drains pending frees before returning the shard to the pool. Releases posted after that drain can stay queued until another worker adopts the shard. Work on unrelated shards cannot drain them. When shrinking a pool, finish cross-thread releases before shutting down the owning workers if prompt reclamation matters.
 
@@ -412,6 +416,19 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 ##### Benchmark results
 
+###### Multithreaded allocation
+
+The [two-worker comparison across all 12 configurations](benches/results/threads-all.md) reports latency, worker CPU time, elapsed time and peak RSS for local frees and cross-thread exchanges. In seven rounds of 65,536 pairs per process, 4 KiB exchanges took 828 ticks at p50 and 9,717 at p99.9 for default fibmalloc. Gperftools TCMalloc led that case at 279 and 4,071 ticks.
+
+In a separate comparison with pinned abcmalloc, two workers replacing **their own** 32 B and 4 KiB objects took 108 and 138 median ticks per pair with fibmalloc, compared with 132 and 198 for abcmalloc. When they **exchanged 256 pointers** per batch, fibmalloc had slower medians and shorter p99.9 latency. For 4 KiB exchanges the median was 885 versus 396 ticks and p99.9 was 10,674 versus 323,583 ticks.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/threads.github.png">
+  <img alt="Paired cost ratios for one worker, two local workers and two workers exchanging batches at three request sizes" src="benches/charts/threads.light.png">
+</picture>
+
+The [threaded results](benches/results/threads.md) include seven rounds of 200,000 pairs per process, the original build, a tuning-only control, CPU time, elapsed time, worker startup, cold fills and peak RSS. The host was heavily loaded. Compared with original fibmalloc, the revised overflow handling lowered paired handoff CPU time by 2–5%. Mixed and 4 KiB handoff wall times increased by 22–23%. A [million-pair local repeat](benches/results/threads.md#million-pair-local-repeat) matched the tuning-only control at p50 on all six local traces. The single-worker mixed-size p99.9 was 14% higher than original fibmalloc. These measurements do not establish a general throughput gain.
+
 ###### Latency and cycles
 
 Each warm round trip allocates one object, writes its first byte and frees it. This broader sweep uses 100,000 samples per warm phase and a separate cycle-only run. The [main comparison](#comparison) counts cycles and instructions together over 1,000,000 round trips per process. The p99.9 column times allocation alone, including the fenced timestamp overhead. The two memory columns cover a separate cold fill holding 32 MiB of ordinary 4 KiB requests.
@@ -499,7 +516,8 @@ Run the following targets from the repository root. The standalone build and its
 
 | Command | Coverage |
 | --- | --- |
-| `ninja abi` | Separate C caller, two C++ translation units, weak exports, tree oracles, worker policy fixtures, provisioning and remote free |
+| `ninja abi` | Separate C caller, two C++ translation units, weak exports, tree oracles, worker policy fixtures, provisioning, remote free, owner-only repair and hardened profiles |
+| `ninja inspect_live` | Read a stripped PIE through procfs with a cooperating worker pair, with and without Doctor history |
 | `ninja check` | Original standalone tests and micron's native configuration matrix with shared-host endurance parameters |
 | `ninja soak` | Four long soaks at 65,536,000 operations each, including all ten random seeds and both 16-worker tests |
 | `ninja abcmalloc_tests` | Original standalone core, rigor and Doctor target groups. The single-thread soak uses the operation cap |
@@ -507,6 +525,7 @@ Run the following targets from the repository root. The standalone build and its
 | `ninja freestanding` | Default and all-options static executables using micron startup on amd64, i386, ARMv7 and AArch64 |
 | `ninja bench` | Regular local benchmarks |
 | `ninja bench_vs` | Matched comparisons with available peers |
+| `ninja bench_threads`, `ninja bench_threads_vs` | Worker scaling and remote handoffs locally or against pinned abcmalloc |
 | `ninja build_vs` | Build all six local allocator checkouts without running benchmarks |
 | `ninja bench_allocations`, `ninja bench_allocations_vs` | Local or comparison allocation profiles |
 | `ninja legacy` | All six original benchmark programs against each allocator |

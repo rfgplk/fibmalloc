@@ -1,6 +1,6 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
-#include "bench_common.hpp"
+#include "latency.hpp"
 #include <atomic>
 #include <micron/bits.hpp>
 #ifdef FIBMALLOC_BENCH_EXTERNAL_C
@@ -17,42 +17,11 @@ extern "C" void __boot_abcmalloc() __attribute__((weak));
 
 namespace
 {
+using abcmalloc_bench::histogram;
 using abcmalloc_bench::monotonic_ns;
+using abcmalloc_bench::status_kib;
+using abcmalloc_bench::tick_count;
 using abcmalloc_bench::ticks;
-using tick_count = unsigned long long;
-
-struct histogram {
-  unsigned counts[65536]{};
-  unsigned high[48][256]{};
-  tick_count maximum{}, count{};
-
-  void
-  add(tick_count v)
-  {
-    if ( v < 65536 )
-      ++counts[v];
-    else {
-      unsigned exponent = micron::log2_floor(v);
-      ++high[exponent - 16][(v >> (exponent - 8)) & 255];
-    }
-    if ( v > maximum ) maximum = v;
-    ++count;
-  }
-
-  tick_count
-  percentile(unsigned permille) const
-  {
-    const auto target = (count * permille + 999) / 1000;
-    tick_count sum = 0;
-    for ( unsigned i = 0; i < 65536; ++i )
-      if ( (sum += counts[i]) >= target ) return i;
-    for ( unsigned e = 16; e < 64; ++e )
-      for ( unsigned i = 0; i < 256; ++i ) {
-        if ( (sum += high[e - 16][i]) >= target ) return ((tick_count(256 + i) << (e - 8)) | ((tick_count(1) << (e - 8)) - 1));
-      }
-    return maximum;
-  }
-};
 
 histogram latency;
 unsigned random_state;
@@ -206,21 +175,6 @@ workload(const trace &t, unsigned samples, int other, bool measure)
   for ( unsigned i = 0; i < t.slots; ++i ) release(t, items[i]);
 }
 
-unsigned
-status_kib(const char *field)
-{
-  FILE *in = std::fopen("/proc/self/status", "r");
-  if ( !in ) std::abort();
-  char line[256];
-  unsigned n = 0;
-  while ( std::fgets(line, sizeof(line), in) )
-    if ( std::strncmp(field, line, std::strlen(field)) == 0 ) {
-      if ( std::sscanf(line + std::strlen(field), "%u", &n) != 1 ) std::abort();
-      break;
-    }
-  std::fclose(in);
-  return n;
-}
 }      // namespace
 
 int

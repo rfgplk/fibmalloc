@@ -1,6 +1,16 @@
-# fibmalloc measurements on 20 December 2026
+# fibmalloc measurements
 
-The [latest measurements](unaligned/README.md) include [cycles and retired instructions](../../README.md#comparison) for twelve configurations, an updated [interactive workload comparison](unaligned/comparison.html) and an [18-case size sweep](unaligned/size-sweep/).
+## Threaded allocation on 24 December 2026
+
+[All 12 configurations, two workers](threads-all.md) · [Raw rounds](threads-all.json) · [Medians and startup](threads-all.bbench)
+
+[Results, charts and reproduction](threads.md) · [Raw samples](threads.json) · [Summary tables](threads.bbench)
+
+The new suite compares one worker, two independent workers and two workers trading batches of 256 pointers. On two workers, fibmalloc had lower paired median latency for every local trace than pinned abcmalloc. Cross-thread handoffs had higher median latency and substantially lower p99.9. The original build and a separate tuning-only build quantify the impact of the allocator changes.
+
+## Measurements on 20 December 2026
+
+The [December 20 measurements](unaligned/README.md) include [cycles and retired instructions](../../README.md#comparison) for twelve configurations, an updated [interactive workload comparison](unaligned/comparison.html) and an [18-case size sweep](unaligned/size-sweep/).
 
 ## Whole-grant cache at `7d4e4a6`
 

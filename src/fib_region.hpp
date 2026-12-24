@@ -35,6 +35,33 @@ __fib_unmap(void *p, usize bytes) noexcept
   micron::munmap(reinterpret_cast<addr_t *>(p), bytes);
 }
 
+// place the guard flush against the metadata even when the last page is partial
+template<class T>
+inline T *
+__fib_map_metadata() noexcept
+{
+  if constexpr ( !__default_guard_arena_metadata ) return static_cast<T *>(__fib_map(sizeof(T), micron::prot_read | micron::prot_write));
+  constexpr usize rounded = (sizeof(T) + __system_pagesize - 1) & ~(__system_pagesize - 1);
+  auto *base = static_cast<byte *>(__fib_map(rounded + __system_pagesize, micron::prot_read | micron::prot_write));
+  if ( !base ) return nullptr;
+  if ( micron::mprotect(base + rounded, __system_pagesize, micron::prot_none) != 0 ) {
+    __fib_unmap(base, rounded + __system_pagesize);
+    return nullptr;
+  }
+  return reinterpret_cast<T *>(base + rounded - sizeof(T));
+}
+
+template<class T>
+inline void
+__fib_unmap_metadata(T *p) noexcept
+{
+  if constexpr ( __default_guard_arena_metadata ) {
+    constexpr usize rounded = (sizeof(T) + __system_pagesize - 1) & ~(__system_pagesize - 1);
+    __fib_unmap(reinterpret_cast<byte *>(p) - (rounded - sizeof(T)), rounded + __system_pagesize);
+  } else
+    __fib_unmap(p, sizeof(T));
+}
+
 // one radix entry can cover a whole aligned subtree outside the reservation
 // WARNING: readers walk the directory without a lock so keep its pages mapped
 struct __fib_radix {

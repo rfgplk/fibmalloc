@@ -128,3 +128,13 @@ rule check_standalone
   command = sh scripts/test_standalone.sh .build/standalone fibmalloc
   description = Checking the installed C++ headers and C linkage
 build test_standalone: check_standalone standalone
+
+build bench_threads: verify
+  script = run_benches.py
+  args = threads
+build bench_threads_vs: verify
+  script = run_vs.py
+  args = threads --allocator abc
+
+build inspect_live: verify
+  script = inspect_live.py

@@ -83,6 +83,16 @@ static_assert(FIBMALLOC_RUN_HINT_COUNT > 0 && FIBMALLOC_RUN_HINT_COUNT <= ~0u
 inline constexpr u32 __max_arenas = MICRON_ABC_MAX_ARENAS;
 static_assert(__max_arenas >= 1, "abcmalloc: MICRON_ABC_MAX_ARENAS must be at least 1.");
 
+#if ABC_FIB_CACHE_LIMITS
+// precise and small tiers use magazines, medium and large use parked runs
+inline constexpr u32 __fib_cache_limits[]{ __cache_slots_precise, __cache_slots_small, __cache_slots_medium, __cache_slots_large, 0 };
+static_assert(__cache_slots_medium <= 65535 && __cache_slots_large <= 65535);
+#endif
+#if ABC_FIB_SHEET_LIMITS
+inline constexpr u32 __fib_sheet_limits[]{ __max_sheets_precise, __max_sheets_small, __max_sheets_medium, __max_sheets_large,
+                                           __max_sheets_huge };
+#endif
+
 inline constexpr usize __fib_bytes_per_worker = FIBMALLOC_BYTES_PER_WORKER;
 inline constexpr usize __fib_retain_bytes = FIBMALLOC_RETAIN_BYTES_PER_WORKER;
 inline constexpr unsigned __fib_hint_count = FIBMALLOC_RUN_HINT_COUNT;

@@ -203,7 +203,7 @@ __claim_arena_slow(void) noexcept
     }
   }
 
-  auto *mem = __fib_map(sizeof(__arena_node), micron::prot_read | micron::prot_write);
+  auto *mem = __fib_map_metadata<__arena_node>();
   if ( !mem ) return nullptr;
   __arena_node *node = new (mem) __arena_node();
   node->owner.store(tid, micron::memory_order_release);
@@ -241,12 +241,14 @@ __route_dealloc_slow(__arena *me, byte *p, usize sz) noexcept
   auto *range = __fib_lookup(p);
   if ( !range ) return false;
   __arena *owner = range->owner;
+  if constexpr ( __default_enforce_provenance || __fib_doctor )
+    if ( !owner->is_valid_block(reinterpret_cast<addr_t *>(p)) ) return false;
   if ( owner == me ) [[likely]]
     return me->__pop_known(p, sz, range);
   if constexpr ( !__default_multithread_safe ) return false;
   // spill into the run bitmap if the owner ring is full
-  ABC_DOCTOR(doctor::record_remote_free(p, sz);)
-  return owner->__remote_push(p, sz);
+  ABC_DOCTOR(if ( !doctor::admit_remote(p, sz, false) ) return false;)
+  return owner->__remote_push(p, sz, range);
 }
 
 [[gnu::noinline]] static inline bool
@@ -275,9 +277,11 @@ __route_retire(byte *p) noexcept
   if constexpr ( !__default_multithread_safe ) return me && me->ts_pop(p);
   __arena *owner = __owner_of(p);
   if ( !owner ) return false;
+  if constexpr ( __default_enforce_provenance || __fib_doctor )
+    if ( !owner->is_valid_block(reinterpret_cast<addr_t *>(p)) ) return false;
   if ( owner == me ) [[likely]]
     return me->ts_pop(p);
-  ABC_DOCTOR(doctor::record_remote_tombstone(p);)
+  ABC_DOCTOR(if ( !doctor::admit_remote(p, 0, true) ) return false;)
   return owner->__remote_push(p, __remote_tombstone_size);
 }
 

@@ -1,0 +1,28 @@
+--- a/src/arena.hpp
++++ b/src/arena.hpp
+@@ -1382 +1382 @@
+-  __remote_push(byte *p, usize size) noexcept
++  __remote_push(byte *p, usize size, __fib_region *range = nullptr) noexcept
+@@ -1386 +1386 @@
+-    auto *range = __fib_lookup(p);
++    if ( !range ) range = __fib_lookup(p);
+@@ -1423 +1423,2 @@
+-    pending.fetch_add(1, micron::memory_order_release);
++    // NOTE: overflow_lock serializes writers while readers only sample the count
++    pending.store(pending.get(micron::memory_order_relaxed) + 1, micron::memory_order_release);
+@@ -1508 +1509 @@
+-        pending.sub_fetch(count, micron::memory_order_release);
++        pending.store(pending.get(micron::memory_order_relaxed) - count, micron::memory_order_release);
+@@ -1530 +1531,6 @@
+-    if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) {
++    const auto spilled = pending.get(micron::memory_order_relaxed);
++    if ( spilled >= 8 ) {
++      // share the lock across several spills when the backlog grows
++      drain_remote<4>();
++      remote_polls = 2;
++    } else if ( inbox.maybe_nonempty() || spilled ) {
+--- a/src/tapi.hpp
++++ b/src/tapi.hpp
+@@ -249 +249 @@
+-  return owner->__remote_push(p, sz);
++  return owner->__remote_push(p, sz, range);

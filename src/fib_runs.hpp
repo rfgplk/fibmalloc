@@ -224,7 +224,11 @@ struct __fib_cached_slot {
 template<bool Batch> struct __fib_magazine;
 
 template<> struct __fib_magazine<false> {
+#if ABC_FIB_CACHE_LIMITS
+  static constexpr unsigned depth = micron::max(1u, micron::max(__cache_slots_precise, __cache_slots_small));
+#else
   static constexpr unsigned depth = 48;
+#endif
   // keep the slot indices with the count to avoid padding each pair of pointers
   unsigned count{};
   u8 indices[depth]{};
@@ -237,7 +241,11 @@ template<> struct __fib_magazine<false> {
   [[gnu::always_inline]] bool
   put(byte *p, __fib_run &r, unsigned slot) noexcept
   {
+#if ABC_FIB_CACHE_LIMITS
+    if ( count >= __fib_cache_limits[r.tier] ) return false;
+#else
     if ( count == depth ) return false;
+#endif
     indices[count] = u8(slot);
     slots[count++] = { p, &r };
     return true;
@@ -286,6 +294,9 @@ template<> struct __fib_magazine<true> {
   [[gnu::always_inline]] bool
   put(byte *, __fib_run &r, unsigned slot) noexcept
   {
+#if ABC_FIB_CACHE_LIMITS
+    if ( unsigned(micron::popcount(bits)) >= __fib_cache_limits[r.tier] ) return false;
+#endif
     if ( bits && (run != &r || word != slot / 64) ) return false;
     run = &r;
     word = slot / 64;
@@ -310,6 +321,12 @@ template<> struct __fib_magazine<true> {
   [[gnu::always_inline]] void
   refill(__fib_run &r, unsigned index, u64 rest) noexcept
   {
+#if ABC_FIB_CACHE_LIMITS
+    if ( unsigned(micron::popcount(rest)) > __fib_cache_limits[r.tier] ) {
+      r.vacant_bits[index] = rest;
+      return;
+    }
+#endif
     if ( !bits ) {
       *this = { &r, rest, index };
       r.used += micron::popcount(rest);

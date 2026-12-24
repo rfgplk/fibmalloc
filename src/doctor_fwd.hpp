@@ -33,8 +33,13 @@ namespace doctor
 {
 
 void record_alloc(byte *ptr, usize req_size) noexcept;
+bool check_release(byte *ptr, usize size, int kind, bool remote) noexcept;
+bool quarantined(byte *ptr) noexcept;
+void forget_region(byte *base, usize bytes) noexcept;
+void rejected_free(byte *ptr, const char *file, int line) noexcept;
 void record_free(byte *ptr, usize len) noexcept;             // zero length for unsized frees
 void record_tombstone(byte *ptr, usize len) noexcept;
+bool admit_remote(byte *ptr, usize len, bool retire) noexcept;
 void record_remote_free(byte *ptr, usize len) noexcept;
 void record_remote_tombstone(byte *ptr) noexcept;
 void mark_chunk_alloc(byte *ptr) noexcept;                        // the caller owns the whole grant

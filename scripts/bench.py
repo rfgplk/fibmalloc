@@ -17,6 +17,12 @@ from statistics import median
 
 from prepare import ABC, BIN, BUILD, MICRON, ROOT, header_digest, prepare
 
+THREAD_TRACES = [
+    f"{mode}-{size}"
+    for size in ("32", "mixed", "4k")
+    for mode in ("solo", "dual", "swap")
+]
+
 TRACES = [
     "tiny16",
     "tiny32",
@@ -299,7 +305,7 @@ class Suite:
             if profile == "libumem":
                 env["LD_LIBRARY_PATH"] = str(library.parent)
             symbols = ["malloc", "free"]
-            if program != "fib_growth":
+            if program not in ("fib_growth", "fib_threads"):
                 symbols.append("posix_memalign")
             if program == "allocation_profile":
                 symbols.append("malloc_usable_size")
@@ -334,16 +340,19 @@ def rotate(order, index):
     return order[offset:] + order[:offset]
 
 
-def workloads(suite, traces):
+def workloads(suite, traces, threaded=False):
     args = suite.args
     profiles = suite.profiles()
+    group = "threads" if threaded else "workloads"
     drivers = {
-        (p, c): suite.driver("fib_workloads", p, c)
+        (p, c): suite.driver("fib_threads" if threaded else "fib_workloads", p, c)
         for p in profiles
         for c in sorted({trace in C_TRACES for trace in traces})
     }
     rows = []
     for pair in range(args.pairs):
+        if threaded:
+            print(f"Thread round {pair + 1}/{args.pairs}", file=sys.stderr, flush=True)
         for index, trace in enumerate(traces):
             order = rotate(profiles, pair + index)
             row = {
@@ -388,8 +397,10 @@ def workloads(suite, traces):
                 return median(sample[key] for sample in samples)
 
             yield suite.record(
-                "workloads",
-                "warm workloads, median per process, latency in ticks",
+                group,
+                "worker pairs, latency in ticks"
+                if threaded
+                else "warm workloads, median per process, latency in ticks",
                 trace,
                 profile,
                 args.samples,
@@ -398,11 +409,25 @@ def workloads(suite, traces):
                     "p99": mid("p99"),
                     "p99.9": mid("p999"),
                     "ns/op": mid("ns"),
+                    **(
+                        {"CPU ns/op": mid("cpu_ns"), "M pairs/s": 1000 / mid("ns")}
+                        if threaded
+                        else {}
+                    ),
                     "peak KiB": mid("peak_kib"),
                     "end KiB": mid("retained_kib"),
                 },
                 other_cpu=args.other_cpu,
                 samples=samples,
+                **(
+                    {
+                        "cpu_model": cpu_model(),
+                        "kernel": platform.release(),
+                        "loadavg": os.getloadavg(),
+                    }
+                    if threaded
+                    else {}
+                ),
                 build=drivers[profile, trace in C_TRACES][2],
             )
             if profile != profiles[0]:
@@ -415,17 +440,35 @@ def workloads(suite, traces):
                         ("peak_kib", "peak RSS"),
                     )
                 }
+                if threaded:
+                    ratios["CPU ns/op"] = median(
+                        r[profiles[0]]["cpu_ns"] / r[profile]["cpu_ns"] for r in paired
+                    )
                 yield suite.record(
-                    "workloads",
+                    group,
                     "median paired ratios, fibmalloc / peer, N in pairs",
                     trace,
                     profile,
                     args.pairs,
                     ratios,
                 )
-            if profile in MICRON_PROFILES:
+            if threaded:
                 yield suite.record(
-                    "workloads",
+                    group,
+                    "slowest worker boot and cold fill (256 grants each), summed faults",
+                    trace,
+                    profile,
+                    256,
+                    {
+                        "boot us": mid("boot_ns") / 1000,
+                        "boot faults": mid("boot_minflt"),
+                        "cold us": mid("cold_ns") / 1000,
+                        "cold faults": mid("cold_minflt"),
+                    },
+                )
+            elif profile in MICRON_PROFILES:
+                yield suite.record(
+                    group,
                     "worker startup and warmup",
                     trace,
                     profile,
@@ -464,6 +507,8 @@ def workloads(suite, traces):
             "summary": summarize(matched, args),
         }
         name = "provisioned" if args.hpc else "default"
+        if threaded:
+            name = "threads-" + name
         (suite.logs / f"{name}.json").write_text(
             json.dumps(report, allow_nan=False) + "\n"
         )

@@ -15,6 +15,7 @@ namespace abc
 // fall back to fencing on both sides if registration fails
 class __fib_gate
 {
+  friend struct __fib_detail_builder;
   static constexpr int private_expedited = 1 << 3, register_expedited = 1 << 4;
   micron::atomic_flag borrowers{};
   u8 active{}, requested{};

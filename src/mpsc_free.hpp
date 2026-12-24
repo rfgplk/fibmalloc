@@ -44,6 +44,7 @@ template<usize N>
 class __mpsc_free_queue
 {
 
+  friend struct __fib_detail_builder;
   friend struct __ins_probe;
 
   static constexpr u64 __cache_line = micron::cache_line_size();

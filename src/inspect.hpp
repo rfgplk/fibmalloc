@@ -123,3 +123,7 @@ abc_inspect_valid(const abc_inspect_desc *d) noexcept
   { __arena_pool }, { &__arena_pool_next }, { &__overflow_head }, { &__fib_topology }, { __fib_regions }, { __fib_layouts }, { &__va_base }
 };
 }      // namespace abc
+
+#if defined(MICRON_ABC_INSPECT_DETAILS)
+#include "inspect_detail.hpp"
+#endif

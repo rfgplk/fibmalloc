@@ -72,6 +72,24 @@ main()
   if ( !abc::abc_inspect_valid(&abc::__abc_inspect) || !layouts_match() ) return 1;
   auto *a = abc::alloc(32), *b = abc::alloc(32);
   if ( !a || !b || a == b || live_slot(a) != 1 || live_slot(b) != 1 ) return 2;
+#if defined(MICRON_ABC_INSPECT_DETAILS)
+  const auto &detail = abc::__fib_details;
+  const auto &roots = abc::__fib_detail_roots;
+  static_assert(sizeof(abc::inspection::detail_roots) == 40);
+  if ( detail.magic != 0x44424946u || detail.version != 1 || detail.size != sizeof(detail) || detail.pointer_bytes != sizeof(void *)
+       || detail.roots_size != sizeof(roots) || detail.arena_size != sizeof(abc::__arena) || detail.layout_size != 70
+       || roots.owners.ptr != abc::__arena_owner || roots.doctor.ptr )
+    return 9;
+  auto *w = static_cast<abc::__fib_window *>(abc::__fib_lookup(a));
+  auto *tree = reinterpret_cast<const byte *>(w) + abc::__abc_inspect.off_tree;
+  if ( field<bool>(w, detail.region_frozen) || field<bool>(w, detail.window_trim) != w->trim || detail.rank_count != abc::__fib_rank_count
+       || detail.link_size != sizeof(abc::__fib_tree::link) || tree + detail.tree_links != reinterpret_cast<const byte *>(w->tree.links) )
+    return 10;
+  if constexpr ( abc::__default_multithread_safe )
+    if ( !(detail.features & abc::inspection::pending) || detail.remote_capacity != abc::__fib_inbox_size
+         || detail.remote_tail_bytes != sizeof(u64) || field<usize>(w->owner, detail.remote_head) )
+      return 11;
+#endif
   abc::dealloc(a);
   if ( live_slot(a) != 0 || live_slot(b) != 1 ) return 3;
   abc::dealloc(b);

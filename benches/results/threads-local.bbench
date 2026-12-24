@@ -1,0 +1,81 @@
+=== fibmalloc comparison ===
+
+[worker pairs, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc            1000000         108         174         387      247.75       53.40        4.04        4936        4872
+solo-32                 original             1000000         111         186         330      244.60       53.44        4.09        4932        4868
+solo-32                 tuning               1000000         108         189         354      278.01       53.84        3.60        4940        4876
+solo-32                 abcmalloc            1000000         132         168         456      279.00       59.47        3.58        4884        4820
+dual-32                 fibmalloc            1000000         108         171         399      182.01       53.43        5.49        5452        5388
+dual-32                 original             1000000         108         189         462      225.23       53.67        4.44        5476        5412
+dual-32                 tuning               1000000         111         192         438      239.97       54.05        4.17        5468        5404
+dual-32                 abcmalloc            1000000         132         168         600      228.60       59.32        4.37        5340        5276
+solo-mixed              fibmalloc            1000000         132         276         717      289.07       67.66        3.46        5856        5792
+solo-mixed              original             1000000         120         267         654      290.83       60.82        3.44        5872        5808
+solo-mixed              tuning               1000000         120         270         657      339.67       62.16        2.94        5852        5788
+solo-mixed              abcmalloc            1000000         168         351         744      362.10       76.02        2.76        5032        4968
+dual-mixed              fibmalloc            1000000         120         273         663      247.54       61.21        4.04        7244        7180
+dual-mixed              original             1000000         123         249         621      233.47       64.43        4.28        7244        7180
+dual-mixed              tuning               1000000         120         270         645      243.97       62.77        4.10        7260        7196
+dual-mixed              abcmalloc            1000000         168         354         735      239.38       76.17        4.18        5624        5560
+solo-4k                 fibmalloc            1000000         138         282         651      282.40       64.67        3.54        8068        8004
+solo-4k                 original             1000000         138         288         663      357.36       64.40        2.80        8112        8048
+solo-4k                 tuning               1000000         138         270         642      288.55       64.33        3.47        8116        8052
+solo-4k                 abcmalloc            1000000         198         504        1014      364.82       85.64        2.74        6932        6868
+dual-4k                 fibmalloc            1000000         138         285         654      255.13       64.80        3.92       11808       11744
+dual-4k                 original             1000000         138         303         693      256.61       65.24        3.90       11804       11740
+dual-4k                 tuning               1000000         138         282         636      249.19       64.55        4.01       11824       11760
+dual-4k                 abcmalloc            1000000         198         519        1029      271.05       85.84        3.69        9424        9360
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                       N     boot us  boot faults     cold us  cold faults
+------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc                256    22983.53           72        6.47            0
+solo-32                 original                 256    15190.39           72        6.54            0
+solo-32                 tuning                   256    22416.34           72        6.73            0
+solo-32                 abcmalloc                256      184.25           45       18.85            6
+dual-32                 fibmalloc                256    22596.82          134        9.83            1
+dual-32                 original                 256    20588.33          134       10.14            1
+dual-32                 tuning                   256    15744.82          134        9.29            1
+dual-32                 abcmalloc                256      201.16           81       28.36           13
+solo-mixed              fibmalloc                256    11332.08           72      192.24          100
+solo-mixed              original                 256    17270.43           72      190.55          100
+solo-mixed              tuning                   256    17235.46           72      194.67          100
+solo-mixed              abcmalloc                256      171.15           45       44.65           20
+dual-mixed              fibmalloc                256    18136.22          134      227.75          201
+dual-mixed              original                 256    20233.65          134      230.72          201
+dual-mixed              tuning                   256    18096.21          134      233.09          201
+dual-mixed              abcmalloc                256      207.66           81       58.33           42
+solo-4k                 fibmalloc                256    12367.98           72     1406.53          793
+solo-4k                 original                 256    16261.86           72     1398.26          793
+solo-4k                 tuning                   256    16585.48           72     1415.70          793
+solo-4k                 abcmalloc                256      169.37           45      946.82          515
+dual-4k                 fibmalloc                256    26281.35          134     1477.61         1587
+dual-4k                 original                 256    16889.03          134     1476.86         1587
+dual-4k                 tuning                   256    17367.56          134     1460.43         1587
+dual-4k                 abcmalloc                256      193.55           81     1021.86         1031
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+----------------------------------------------------------------------------------------------------------------
+solo-32                 original                   7        1.00        0.94        1.03        1.00        1.01
+solo-32                 tuning                     7        1.00        0.99        0.97        1.00        1.00
+solo-32                 abcmalloc                  7        0.84        0.85        0.92        1.01        0.91
+dual-32                 original                   7        1.00        0.99        1.02        1.00        1.00
+dual-32                 tuning                     7        1.00        0.88        0.78        1.00        1.00
+dual-32                 abcmalloc                  7        0.82        0.80        0.89        1.02        0.90
+solo-mixed              original                   7        1.02        1.14        0.96        1.00        1.01
+solo-mixed              tuning                     7        1.00        1.07        0.85        1.00        1.00
+solo-mixed              abcmalloc                  7        0.80        0.96        0.81        1.17        0.87
+dual-mixed              original                   7        0.98        1.04        1.06        1.00        0.99
+dual-mixed              tuning                     7        1.00        1.03        0.98        1.00        0.99
+dual-mixed              abcmalloc                  7        0.71        0.91        1.16        1.29        0.81
+solo-4k                 original                   7        1.00        0.96        0.85        0.99        1.00
+solo-4k                 tuning                     7        1.00        1.05        1.10        1.00        1.00
+solo-4k                 abcmalloc                  7        0.70        0.62        0.77        1.17        0.75
+dual-4k                 original                   7        1.00        0.95        1.08        1.00        1.00
+dual-4k                 tuning                     7        1.00        1.01        1.01        1.00        1.00
+dual-4k                 abcmalloc                  7        0.70        0.64        0.71        1.25        0.76
+
+=== done ===

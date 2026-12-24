@@ -7,7 +7,7 @@ namespace
 bool
 poll(abc::__arena &owner, unsigned count, unsigned expected)
 {
-  byte *items[abc::__fib_inbox_size + 1]{};
+  byte *items[abc::__fib_inbox_size + 8]{};
   for ( unsigned i = 0; i < count; ++i ) {
     items[i] = owner.push(96).ptr;
     if ( !items[i] ) return false;
@@ -35,4 +35,5 @@ main()
   if ( !poll(owner, 2, 1) ) return 1;
   if ( abc::__fib_inbox_size >= 12 && !poll(owner, 12, 2) ) return 2;
   if ( !poll(owner, abc::__fib_inbox_size + 1, 2) ) return 3;
+  if ( !poll(owner, abc::__fib_inbox_size + 8, 4) ) return 4;
 }

@@ -9,3 +9,5 @@ build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto -
 build benches/allocation_profile.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches allocation_profile-fib-hpc
 build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches fib_growth-fib
 build benches/fib_growth.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches fib_growth-fib-hpc
+build benches/fib_threads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -i src -o bin/benches fib_threads-fib
+build benches/fib_threads.cpp --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_BENCH_PROVISIONED -i .build/fib -i src -o bin/benches fib_threads-fib-hpc

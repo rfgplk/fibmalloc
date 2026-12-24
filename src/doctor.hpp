@@ -614,7 +614,7 @@ struct __doctor_state {
   bool
   __drop_freed(void) noexcept
   {
-    if ( !slots || occupied <= n_live ) return false;      // all records are live
+    if ( !slots || !n_freed ) return false;
     __rec *old = slots;
     usize oldcap = cap;
     const usize before = occupied;
@@ -624,7 +624,7 @@ struct __doctor_state {
     mask = oldcap - 1;      // keep the current capacity
     occupied = 0;
     for ( usize i = 0; i < oldcap; ++i ) {
-      if ( old[i].state == __rec_state::live ) {
+      if ( old[i].state == __rec_state::live || old[i].state == __rec_state::quarantined ) {
         __rec *dst = __slot_for(old[i].key);
         if ( dst ) {
           *dst = old[i];
@@ -636,7 +636,7 @@ struct __doctor_state {
     __munmap_bytes(old, oldcap * sizeof(__rec));
     __banner("ledger: evicted ");
     __d_u(before - occupied);
-    __d(" non-live records (freed/tombstoned/quarantined) to stay under the record cap\n");
+    __d(" freed and tombstoned records to stay under the record cap\n");
     return true;
   }
 };
@@ -763,10 +763,10 @@ __doctor_arm_canaries(byte *ptr, usize req, const void *owner, __rec &s) noexcep
   // sized frees need the capacity even with canaries off
   s.blk_size = real;
   if constexpr ( __default_doctor_canary ) {
-    if ( kind == 1 ) {      // tlsf keeps the block size before the user bytes
+    if ( kind == 1 ) {      // slot diagnostics keep the block size before the user bytes
       const u32 bs = __read_field<u32>(ptr - __hdr_offset);
       s.hdr_shadow = bs;
-    } else if ( kind == 2 ) {      // buddy keeps the order at the tail
+    } else if ( kind == 2 ) {      // page diagnostics keep the order at the tail
       const i32 ord = __read_field<i32>(ptr + real);
       s.hdr_shadow = __hdr_shadow_buddy_captured | static_cast<u32>(ord);
     }
@@ -883,26 +883,31 @@ record_tombstone(byte *ptr, usize len) noexcept
 // NOTE: record a remote free when the caller posts it
 // the owner may exit without draining the ring
 // a later drain must preserve the tid of the first free
+inline bool
+admit_remote(byte *ptr, usize len, bool retire) noexcept
+{
+  if ( !ptr ) return false;
+  __reentry re;
+  if ( !re ) return true;
+  __scoped_lock g;
+  // WARNING: a queued free still looks live to the owner until it drains the queue
+  const auto *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
+  if ( s && s->state != __rec_state::live ) return false;
+  __dr.remote_free_events.fetch_add(1, micron::memory_order_relaxed);
+  __mark_free_locked(ptr, retire ? __rec_state::tombstoned : __rec_state::freed, len);
+  return true;
+}
+
 inline void
 record_remote_free(byte *ptr, usize len) noexcept
 {
-  if ( !ptr ) return;
-  __reentry re;
-  if ( !re ) return;
-  __dr.remote_free_events.fetch_add(1, micron::memory_order_relaxed);
-  __scoped_lock g;
-  __mark_free_locked(ptr, __rec_state::freed, len);
+  (void)admit_remote(ptr, len, false);
 }
 
 inline void
 record_remote_tombstone(byte *ptr) noexcept
 {
-  if ( !ptr ) return;
-  __reentry re;
-  if ( !re ) return;
-  __dr.remote_free_events.fetch_add(1, micron::memory_order_relaxed);
-  __scoped_lock g;
-  __mark_free_locked(ptr, __rec_state::tombstoned, 0);
+  (void)admit_remote(ptr, 0, true);
 }
 
 // queries and reports
@@ -1084,7 +1089,7 @@ leaks(void)
       }
       byte *u = reinterpret_cast<byte *>(s.key);
       int cls = 0;
-      __arena *o = __va_contains(u) ? __owner_of(u) : nullptr;
+      __arena *o = __owner_of(u);
       if ( o && o != self )
         cls = 3;
       else if ( o == self ) {
@@ -1592,12 +1597,12 @@ __check_header_ok(byte *user, usize user_size, int kind) noexcept
   if ( kind == 1 ) {
     const u32 bsize = __read_field<u32>(user - __hdr_offset);
     const i32 flags = __read_field<i32>(user - __hdr_offset + 4);
-    return bsize == static_cast<u32>(user_size + __hdr_offset) && __alloc_flags_ok(flags);
+    return bsize == static_cast<u32>(user_size + __hdr_offset) && flags == __block_alloc;
   }
   if ( kind == 2 ) {
     const i32 order = __read_field<i32>(user + user_size);
     const i32 flags = __read_field<i32>(user + user_size + 4);
-    return order >= 0 && order <= 25 && __alloc_flags_ok(flags);
+    return order == static_cast<i32>(micron::log2_floor(user_size / __fib_unit + 1)) && flags == __block_alloc;
   }
   return true;
 }
@@ -1649,6 +1654,7 @@ struct __sweep_ctx {
   usize shown = 0;
   usize skipped_arenas = 0;         // skip deep walks of arenas owned by other threads
   usize cross_thread_live = 0;      // skip metadata reads for their live grants
+  bool verified = false;
   bool repair = false;              // only the owner can repair its arena
   static constexpr usize __max_show = 48;
 
@@ -1681,6 +1687,40 @@ struct __sweep_ctx {
   }
 };
 
+// WARNING: restore the duplicate header from verified metadata only
+inline bool
+__repair_header_locked(byte *user, usize size, int kind, const __rec &rec) noexcept
+{
+  const auto *range = __fib_lookup(user);
+  if ( !range || range->frozen || range->owner != __tls_arena || rec.owner != __tls_arena || !size || rec.blk_size != size
+       || rec.req_size > size || rec.state != __rec_state::live || !rec.hdr_shadow || (kind != 1 && kind != 2) )
+    return false;
+  if ( rec.key != reinterpret_cast<uintptr_t>(user) || !__tls_arena || rec.req_size == 0
+       || range->owner->__doctor_tier_kind(reinterpret_cast<addr_t *>(user)) != kind
+       || range->owner->__size_of_alloc(reinterpret_cast<addr_t *>(user)) != size )
+    return false;
+  const auto offset = static_cast<usize>(user - range->base);
+  if ( offset >= range->bytes || size > range->bytes - offset
+       || (kind == 1 ? offset < __hdr_offset : range->bytes - offset - size < __hdr_offset) )
+    return false;
+  const u32 value = kind == 1 ? u32(size + __hdr_offset) : u32(micron::log2_floor(size / __fib_unit + 1));
+  if ( rec.hdr_shadow != (kind == 1 ? value : value | __hdr_shadow_buddy_captured) ) return false;
+  auto *header = kind == 1 ? user - __hdr_offset : user + size;
+  __write_field(header, value);
+  __write_field(header + 4, i32(__block_alloc));
+  return __check_header_ok(user, size, kind);
+}
+
+inline bool
+__slack_ok(const byte *p, const __rec &r, usize size) noexcept
+{
+  if constexpr ( __default_doctor_canary && !__default_redzone )
+    if ( !(r.flags & __rec_flag_chunk) )
+      for ( usize k = r.req_size; k < size; ++k )
+        if ( p[k] != __default_doctor_canary_byte ) return false;
+  return true;
+}
+
 inline usize
 __sweep_all_locked(const char *cause, bool verbose) noexcept
 {
@@ -1697,14 +1737,11 @@ __sweep_all_locked(const char *cause, bool verbose) noexcept
       ++ctx.skipped_arenas;
       return;
     }
-    ctx.repair = __default_doctor_rescue && !__default_doctor_rescue_conservative;
-    if ( !__guard_read([&] {
-           a.__doctor_check_struct(ctx);
-           a.__doctor_walk_blocks(ctx);
-         }) )
+    // NOTE: only the manual sweep holds the owner gate throughout validation
+    ctx.repair = verbose && __default_doctor_rescue && !__default_doctor_rescue_conservative;
+    if ( !__guard_read([&] { ctx.verified = a.__doctor_check_struct(ctx); }) )
       ctx.note("deep walk FAULTED (corrupt sheet metadata); aborted this arena's walk", self);
   });
-  ctx.repair = false;
 
   if ( __dr.slots ) {
     for ( usize i = 0; i < __dr.cap; ++i ) {
@@ -1712,10 +1749,6 @@ __sweep_all_locked(const char *cause, bool verbose) noexcept
       if ( r.state != __rec_state::live ) continue;
       byte *u = reinterpret_cast<byte *>(r.key);
       ++ctx.live_checked;
-      if ( !__va_contains(u) ) {
-        ctx.note("live record: pointer not in abcmalloc VA region", u);
-        continue;
-      }
       __arena *o = __owner_of(u);
       if ( !o ) {
         ctx.note("live record: granule has no owner (sheet released underneath?)", u);
@@ -1725,6 +1758,7 @@ __sweep_all_locked(const char *cause, bool verbose) noexcept
         ++ctx.cross_thread_live;
         continue;
       }
+      if ( !ctx.verified ) continue;
       const bool ok = __guard_read([&] {
         if ( !o->has_provenance(reinterpret_cast<addr_t *>(u)) ) {
           ctx.note("live record: arena lost provenance", u);
@@ -1734,39 +1768,20 @@ __sweep_all_locked(const char *cause, bool verbose) noexcept
         const int kind = o->__doctor_tier_kind(reinterpret_cast<addr_t *>(u));
         if ( !o->is_valid_block(reinterpret_cast<addr_t *>(u)) && !o->__is_cached(u) )
           ctx.note("live record: allocator reports block NOT live (use-after-free / silent free)", u);
-        const bool hdr_struct_ok = !(kind && sz) || __check_header_ok(u, sz, kind);
-        if ( kind && sz && !hdr_struct_ok ) ctx.note("live record: block metadata header INVALID (corruption)", u);
-        if ( r.owner && o != r.owner )
-          ctx.note("live record: granule owner changed since alloc (sheet released + re-registered under a live block)", u);
-        if ( sz && r.req_size > sz )
-          ctx.note("live record: recorded request exceeds the real block size (ledger/allocator disagree -- corruption)", u);
-        if constexpr ( __default_doctor_canary ) {
-          bool hdr_shadow_ok = true;
-          if ( kind && r.hdr_shadow ) {
-            u32 cur = 0;
-            if ( kind == 1 )
-              cur = __read_field<u32>(u - __hdr_offset);
-            else {
-              cur = __read_field<u32>(u + sz);
-              cur = __hdr_shadow_buddy_captured | cur;      // use the same marker as the original snapshot
-            }
-            if ( cur != r.hdr_shadow ) {
-              hdr_shadow_ok = false;
-              ctx.note("live record: header structural field changed since alloc (metadata overwrite)", u);
-              __note_overflow_source(u);
-            }
-          }
-          if constexpr ( !ABC_EFF_REDZONE ) {
-            // chunk callers may write the slack up to the end of the grant
-            if ( hdr_struct_ok && hdr_shadow_ok && sz > r.req_size && !(r.flags & __rec_flag_chunk) ) {
-              for ( usize k = r.req_size; k < sz; ++k )
-                if ( u[k] != __default_doctor_canary_byte ) {
-                  ctx.note("live record: slack canary clobbered (right buffer overflow past requested size)", u);
-                  __note_overflow_source(u);
-                  break;
-                }
-            }
-          }
+        if ( r.owner != o || !sz || r.blk_size != sz || r.req_size > sz || !kind ) {
+          ctx.note("live record: ledger and allocation geometry disagree", u);
+          return;
+        }
+        if ( !__check_header_ok(u, sz, kind) ) {
+          ctx.note("live record: block metadata header INVALID (corruption)", u);
+          __note_overflow_source(u);
+          if ( ctx.repair && (kind != 1 || verify_redzone(u, sz)) && __slack_ok(u, r, sz) && __repair_header_locked(u, sz, kind, r) )
+            ctx.did_repair("restored verified diagnostic header", u);
+        }
+        if ( kind == 1 && !verify_redzone(u, sz) ) ctx.note("live record: redzone corrupted", u);
+        if ( !__slack_ok(u, r, sz) ) {
+          ctx.note("live record: slack canary clobbered (right buffer overflow past requested size)", u);
+          __note_overflow_source(u);
         }
       });
       if ( !ok ) ctx.note("live record: FAULTED probing block metadata (unmapped page / wild pointer)", u);
@@ -1821,30 +1836,64 @@ __quarantine_locked(byte *ptr) noexcept
   __rec *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
   if ( !s ) return;
   if ( s->state == __rec_state::live && __dr.n_live ) --__dr.n_live;
+  if ( (s->state == __rec_state::freed || s->state == __rec_state::tombstoned) && __dr.n_freed ) --__dr.n_freed;
   s->state = __rec_state::quarantined;
 }
 
-// restore the expected header of a live block
 inline bool
-__repair_header_locked(byte *user, usize user_size, int kind) noexcept
+quarantined(byte *ptr) noexcept
 {
-  if ( kind == 1 ) {
-    const i32 old = __read_field<i32>(user - __hdr_offset + 4);
-    u32 bsize = static_cast<u32>(user_size + __hdr_offset);
-    i32 flags = __block_alloc | (old & __block_temporal);      // the temporal ring can still point here
-    __write_field(user - __hdr_offset, bsize);
-    __write_field(user - __hdr_offset + 4, flags);
-    __d("  RESCUE       rewrote slot debug header {bsize,flags} to live form (temporal bit preserved)\n");
-    return __check_header_ok(user, user_size, kind);
+  __reentry re;
+  if ( !re ) return false;
+  __scoped_lock g;
+  const auto *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
+  return s && s->state == __rec_state::quarantined;
+}
+
+// WARNING: relinquishing a window invalidates every grant in it
+inline void
+forget_region(byte *base, usize bytes) noexcept
+{
+  __reentry re;
+  if ( !re ) return;
+  __scoped_lock g;
+  for ( usize i = 0; i < __dr.cap; ++i ) {
+    auto &s = __dr.slots[i];
+    if ( s.key - reinterpret_cast<uintptr_t>(base) >= bytes ) continue;
+    if ( s.state == __rec_state::quarantined ) {
+      s.state = __rec_state::freed;
+      ++__dr.n_freed;
+    } else if ( s.state == __rec_state::live )
+      __mark_free_locked(reinterpret_cast<byte *>(s.key), __rec_state::freed, 0);
   }
-  if ( kind == 2 ) {
-    const i32 old = __read_field<i32>(user + user_size + 4);
-    i32 flags = __block_alloc | (old & __block_temporal);      // the temporal ring can still point here
-    __write_field(user + user_size + 4, flags);
-    __d("  RESCUE       rewrote page block_header.flags to allocated form (temporal bit preserved)\n");
-    return __check_header_ok(user, user_size, kind);
+}
+
+// NOTE: keep the original thread id when draining a free already recorded by the producer
+inline bool
+check_release(byte *ptr, usize size, int kind, bool remote) noexcept
+{
+  __reentry re;
+  if ( !re ) return true;
+  __scoped_lock g;
+  auto *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
+  if ( s && (s->state == __rec_state::quarantined || (!remote && s->state != __rec_state::live)) ) return false;
+  const bool valid
+      = (!s || (s->blk_size == size && s->req_size <= size && __slack_ok(ptr, *s, size))) && (kind != 1 || verify_redzone(ptr, size));
+  if ( valid && __check_header_ok(ptr, size, kind) ) return true;
+  __dr.corruption_events.fetch_add(1, micron::memory_order_relaxed);
+  __banner("FAULT: corruption at release\n");
+  __d_ptr(ptr);
+  __d_nl();
+  if constexpr ( __default_doctor_rescue ) {
+    if ( !__default_doctor_rescue_conservative && valid && s && !remote && __repair_header_locked(ptr, size, kind, *s) ) {
+      __d("  RESCUE       restored verified diagnostic header\n");
+      return true;
+    }
+    __quarantine_locked(ptr);
+    __d("  RESCUE       damaged grant quarantined\n");
+    return false;
   }
-  return false;
+  return fail_state();
 }
 
 // suggestions for invalid frees
@@ -2113,7 +2162,7 @@ __report_hw_fault(int sig, const void *addr, const void *uctx) noexcept
 inline void
 __suggest_free_target(byte *ptr) noexcept
 {
-  if ( !__va_contains(ptr) ) {
+  if ( !__va_contains(ptr) && !__owner_of(ptr) ) {
     __help("this pointer was never returned by abcmalloc (in-VA=no); it looks like a stack / global / foreign-heap address");
     __note("do not free it here; verify the pointer actually came from abc::alloc / abc::malloc");
     return;
@@ -2163,7 +2212,6 @@ on_double_free(byte *ptr, const char *file, int line) noexcept
   }
   if constexpr ( __default_doctor_rescue ) {
     // dropping a duplicate free leaves the allocator untouched
-    __quarantine_locked(ptr);
     __d("  RESCUE       duplicate free DROPPED (no-op); abort suppressed\n\n");
     return true;
   }
@@ -2188,6 +2236,23 @@ on_free_result(byte *ptr, bool ok, const char *file, int line) noexcept
   __d("  action       report emitted; free returns false (existing, non-fatal)\n\n");
 }
 
+inline void
+rejected_free(byte *ptr, const char *file, int line) noexcept
+{
+  bool duplicate = false;
+  {
+    __reentry re;
+    if ( !re ) return;
+    __scoped_lock g;
+    const auto *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
+    duplicate = s && s->state != __rec_state::live;
+  }
+  if ( duplicate )
+    (void)on_double_free(ptr, file, line);
+  else
+    on_free_result(ptr, false, file, line);
+}
+
 inline bool
 on_corruption(byte *ptr, const char *kind, const char *file, int line) noexcept
 {
@@ -2206,24 +2271,12 @@ on_corruption(byte *ptr, const char *kind, const char *file, int line) noexcept
   __forensics(ptr, true);
   const __rec *s = __dr.__find(reinterpret_cast<uintptr_t>(ptr));
   usize usz = s ? s->req_size : 0;
-  if ( __va_contains(ptr) )
+  if ( __owner_of(ptr) )
     if ( !__guard_read([&] { __dump_redzones(ptr, usz); }) ) __d("  redzone      (FAULTED reading canary region; skipped)\n");
   __run_sweep_locked("corruption");
   __help("a neighboring write likely overran into this block's metadata header; check the preceding allocation's bounds (buffer overflow)");
   if constexpr ( __default_doctor_rescue ) {
-    if constexpr ( !__default_doctor_rescue_conservative ) {
-      // WARNING: only repair the current arena since another owner can change its header
-      __arena *o = __va_contains(ptr) ? __owner_of(ptr) : nullptr;
-      if ( o && o == __tls_arena && usz ) {
-        const int kind2 = o->__doctor_tier_kind(reinterpret_cast<addr_t *>(ptr));
-        const usize sz2 = o->__size_of_alloc(reinterpret_cast<addr_t *>(ptr));
-        if ( kind2 && sz2 && __repair_header_locked(ptr, sz2, kind2) ) {
-          __d("  RESCUE       header repaired + validated; error suppressed\n\n");
-          return true;
-        }
-      }
-    }
-    // quarantine the block if repair was disabled or failed
+    // WARNING: a standalone report cannot establish ownership or validate the header location
     __quarantine_locked(ptr);
     __d("  RESCUE       could not repair -> quarantined (leaked); error suppressed\n\n");
     return true;
@@ -2269,7 +2322,7 @@ check_free_size(byte *ptr, usize claimed, const char *file, int line) noexcept
   // keep the capacity in the ledger for remote frees and teardown
   // the original arena can be unavailable in either case
   usize real = s ? s->blk_size : 0;
-  if ( !real && __va_contains(ptr) ) {
+  if ( !real ) {
     __arena *o = __owner_of(ptr);
     if ( !o ) o = __tls_arena;
     // only the owner can query the arena here
@@ -2322,8 +2375,13 @@ fsck(void)
 {
   __reentry re;
   if ( !re ) return 0;
+  if ( __tls_arena ) {
+    __fib_gate::owner access{ __tls_arena->__gate };
+    __scoped_lock g;
+    return __sweep_all_locked("manual fsck", true);
+  }
   __scoped_lock g;
-  return __sweep_all_locked("manual fsck", true);
+  return __sweep_all_locked("manual fsck", false);
 }
 
 inline usize

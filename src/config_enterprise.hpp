@@ -92,18 +92,45 @@ constexpr static const bool __default_per_class_free_cache = __default_persisten
 // space out sweeps to avoid serializing frequent frees
 constexpr static const u32 __default_tombstone_sweep_interval = 128;
 
-constexpr static const u32 __max_sheets_precise = 1024;
-constexpr static const u32 __max_sheets_small = 1024;
-constexpr static const u32 __max_sheets_medium = 1024;
-constexpr static const u32 __max_sheets_large = 128;
-constexpr static const u32 __max_sheets_huge = 64;
+#ifndef MICRON_ABC_MAX_SHEETS_PRECISE
+#define MICRON_ABC_MAX_SHEETS_PRECISE 1024
+#endif
+constexpr static const u32 __max_sheets_precise = MICRON_ABC_MAX_SHEETS_PRECISE;
+#ifndef MICRON_ABC_MAX_SHEETS_SMALL
+#define MICRON_ABC_MAX_SHEETS_SMALL 1024
+#endif
+constexpr static const u32 __max_sheets_small = MICRON_ABC_MAX_SHEETS_SMALL;
+#ifndef MICRON_ABC_MAX_SHEETS_MEDIUM
+#define MICRON_ABC_MAX_SHEETS_MEDIUM 1024
+#endif
+constexpr static const u32 __max_sheets_medium = MICRON_ABC_MAX_SHEETS_MEDIUM;
+#ifndef MICRON_ABC_MAX_SHEETS_LARGE
+#define MICRON_ABC_MAX_SHEETS_LARGE 128
+#endif
+constexpr static const u32 __max_sheets_large = MICRON_ABC_MAX_SHEETS_LARGE;
+#ifndef MICRON_ABC_MAX_SHEETS_HUGE
+#define MICRON_ABC_MAX_SHEETS_HUGE 64
+#endif
+constexpr static const u32 __max_sheets_huge = MICRON_ABC_MAX_SHEETS_HUGE;
 constexpr static const u32 __max_sheets_arena_internal = 64;
 
 // maximum cached grants per tier
-constexpr static const u32 __cache_slots_precise = 64;
-constexpr static const u32 __cache_slots_small = 32;
-constexpr static const u32 __cache_slots_medium = 16;
-constexpr static const u32 __cache_slots_large = 8;
+#ifndef MICRON_ABC_CACHE_SLOTS_PRECISE
+#define MICRON_ABC_CACHE_SLOTS_PRECISE 64
+#endif
+constexpr static const u32 __cache_slots_precise = MICRON_ABC_CACHE_SLOTS_PRECISE;
+#ifndef MICRON_ABC_CACHE_SLOTS_SMALL
+#define MICRON_ABC_CACHE_SLOTS_SMALL 32
+#endif
+constexpr static const u32 __cache_slots_small = MICRON_ABC_CACHE_SLOTS_SMALL;
+#ifndef MICRON_ABC_CACHE_SLOTS_MEDIUM
+#define MICRON_ABC_CACHE_SLOTS_MEDIUM 16
+#endif
+constexpr static const u32 __cache_slots_medium = MICRON_ABC_CACHE_SLOTS_MEDIUM;
+#ifndef MICRON_ABC_CACHE_SLOTS_LARGE
+#define MICRON_ABC_CACHE_SLOTS_LARGE 8
+#endif
+constexpr static const u32 __cache_slots_large = MICRON_ABC_CACHE_SLOTS_LARGE;
 constexpr static const u32 __cache_slots_huge = 0;
 
 static_assert(__default_single_instance != __default_global_instance,
@@ -129,7 +156,10 @@ constexpr static const float __default_oom_limit_error = 0.02f;
 constexpr static const u32 __default_oom_check_interval = 1024;
 
 // check that the address belongs to the allocator
-constexpr static const bool __default_enforce_provenance = false;
+#ifndef MICRON_ABC_ENFORCE_PROVENANCE
+#define MICRON_ABC_ENFORCE_PROVENANCE false
+#endif
+constexpr static const bool __default_enforce_provenance = MICRON_ABC_ENFORCE_PROVENANCE;
 // tombstones prevent reuse until the mapping goes away
 
 constexpr static const bool __tombstone_precise = true;
@@ -140,7 +170,10 @@ constexpr static const bool __tombstone_huge = true;
 constexpr static const bool __default_tombstone
     = __tombstone_precise || __tombstone_small || __tombstone_medium || __tombstone_large || __tombstone_huge;
 
-constexpr static const bool __default_insert_guard_pages = true;
+#ifndef MICRON_ABC_GUARD_PAGES
+#define MICRON_ABC_GUARD_PAGES true
+#endif
+constexpr static const bool __default_insert_guard_pages = MICRON_ABC_GUARD_PAGES;
 constexpr static const int __default_guard_page_perms = micron::prot_none;
 
 constexpr static const bool __default_self_cleanup = false;
@@ -153,8 +186,14 @@ static_assert(!(__default_persistent_mode && __default_per_class_free_cache),
               "abcmalloc: persistent mode requires __default_per_class_free_cache off (it regrants freed blocks).");
 
 constexpr static const bool __default_debug_notices = false;
-constexpr static const bool __default_zero_on_alloc = false;
-constexpr static const bool __default_zero_on_free = false;
+#ifndef MICRON_ABC_ZERO_ON_ALLOC
+#define MICRON_ABC_ZERO_ON_ALLOC false
+#endif
+constexpr static const bool __default_zero_on_alloc = MICRON_ABC_ZERO_ON_ALLOC;
+#ifndef MICRON_ABC_ZERO_ON_FREE
+#define MICRON_ABC_ZERO_ON_FREE false
+#endif
+constexpr static const bool __default_zero_on_free = MICRON_ABC_ZERO_ON_FREE;
 constexpr static const bool __default_full_on_free = false;
 constexpr static const bool __default_sanitize = false;
 constexpr static const byte __default_sanitize_with_on_alloc = 0xcc;
@@ -168,18 +207,31 @@ constexpr static const bool __default_collect_stats = false;
 constexpr static const byte __default_double_free_action = 2;
 // 0 ignore  1 report  2 abort
 
-constexpr static const bool __default_guard_arena_metadata = true;
+#ifndef MICRON_ABC_GUARD_ARENA_METADATA
+#if defined(ABCMALLOC_DOCTOR_HELP)
+#define MICRON_ABC_GUARD_ARENA_METADATA true
+#else
+#define MICRON_ABC_GUARD_ARENA_METADATA false
+#endif
+#endif
+constexpr static const bool __default_guard_arena_metadata = MICRON_ABC_GUARD_ARENA_METADATA;
 // protect the end of the metadata mapping
 
 constexpr static const bool __default_check_alignment = false;
 
-constexpr static const bool __default_poison_on_free = false;
+#ifndef MICRON_ABC_POISON_ON_FREE
+#define MICRON_ABC_POISON_ON_FREE false
+#endif
+constexpr static const bool __default_poison_on_free = MICRON_ABC_POISON_ON_FREE;
 // fill released bytes to expose stale reads
 
 constexpr static const byte __default_poison_byte = 0x7B;
 
 // enable redzones when checking for overruns
-constexpr static const bool __default_redzone = false;
+#ifndef MICRON_ABC_REDZONE
+#define MICRON_ABC_REDZONE false
+#endif
+constexpr static const bool __default_redzone = MICRON_ABC_REDZONE;
 
 constexpr static const byte __default_redzone_byte = 0xC1;
 // keep a multiple of __rz_min_align

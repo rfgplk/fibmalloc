@@ -62,7 +62,7 @@ if a.backend == "fib":
                     t,
                     ROOT / f"tests/snapshot/{fixture}.cpp",
                     "worker-policies",
-                    policies,
+                    [*policies, "-DMICRON_ABC_INSPECT_DETAILS"] if fixture == "descriptor" else policies,
                     0,
                 )
             )

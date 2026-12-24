@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from allocation_bench import CASES, allocations
-from bench import LOGS, TRACES, Suite, cpus, tree, workloads
+from bench import LOGS, THREAD_TRACES, TRACES, Suite, cpus, tree, workloads
 from bench_table import output
 from growth import growth
 from legacy_bench import legacy
@@ -67,6 +67,12 @@ def options(parser):
         action="store_true",
         help="provision 16 MiB per worker for warm workloads",
     )
+    parser.add_argument(
+        "--thread-trace",
+        action="append",
+        choices=THREAD_TRACES,
+        help="select a worker trace, repeatable",
+    )
     parser.add_argument("--repeats", type=int, help="growth repeats (default 33)")
     parser.add_argument(
         "--case", action="append", choices=CASES, help="allocation case, repeatable"
@@ -106,7 +112,7 @@ def main(description, comparison, peers):
             action="append",
             nargs=2,
             metavar=("NAME", "PATH"),
-            help="compare another fib_workloads executable, repeatable",
+            help="compare another fib_workloads or fib_threads executable, repeatable",
         )
     args = parser.parse_intermixed_args()
     args.comparison = comparison is not None
@@ -114,14 +120,15 @@ def main(description, comparison, peers):
     if not comparison:
         groups.insert(0, "tree")
     if args.list:
-        print(*groups, "legacy (opt-in)", sep="\n")
+        print(*groups, "threads (opt-in)", "legacy (opt-in)", sep="\n")
         print("workload traces", *TRACES)
+        print("thread traces", *THREAD_TRACES)
         print("allocation cases", *CASES)
         if comparison:
             print("allocators", *peers)
         return
     names = args.names or (["workloads"] if comparison and args.exe else groups)
-    if unknown := set(names) - {*groups, "legacy", *TRACES}:
+    if unknown := set(names) - {*groups, "legacy", "threads", *TRACES}:
         parser.error(f"unknown benchmark {sorted(unknown)}, see --list")
     if "legacy" in names and (
         args.quick or args.duck or (comparison and args.allocator)
@@ -130,9 +137,10 @@ def main(description, comparison, peers):
     if (
         comparison
         and args.exe
-        and set(names).intersection({"growth", "allocations", "legacy"})
+        and set(names) != {"threads"}
+        and set(names).intersection({"growth", "allocations", "legacy", "threads"})
     ):
-        parser.error("--exe requires workloads or specific traces")
+        parser.error("--exe requires threads alone, workloads or specific traces")
     if args.save is not None and not re.fullmatch(
         r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", args.save
     ):
@@ -179,7 +187,13 @@ def main(description, comparison, peers):
     traces = list(dict.fromkeys(n for n in names if n in TRACES))
     if "workloads" in names and not traces:
         traces = ["tiny32", "page4k"] if args.quick else TRACES
+    if args.thread_trace and "threads" not in names:
+        parser.error("--thread-trace requires the threads group")
+    worker_traces = list(dict.fromkeys(args.thread_trace or THREAD_TRACES))
+    if "threads" in names and (args.cpu == args.other_cpu or args.samples % 2):
+        parser.error("threads requires two distinct CPUs and an even sample count")
     jobs = {
+        "threads": lambda suite: workloads(suite, worker_traces, threaded=True),
         "tree": tree,
         "growth": growth,
         "allocations": allocations,

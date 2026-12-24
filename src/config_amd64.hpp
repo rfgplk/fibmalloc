@@ -210,7 +210,11 @@ constexpr static const byte __default_double_free_action = 2;
 // 0 ignore  1 report  2 abort
 
 #ifndef MICRON_ABC_GUARD_ARENA_METADATA
+#if defined(ABCMALLOC_DOCTOR_HELP)
 #define MICRON_ABC_GUARD_ARENA_METADATA true
+#else
+#define MICRON_ABC_GUARD_ARENA_METADATA false
+#endif
 #endif
 constexpr static const bool __default_guard_arena_metadata = MICRON_ABC_GUARD_ARENA_METADATA;
 // protect the end of the metadata mapping

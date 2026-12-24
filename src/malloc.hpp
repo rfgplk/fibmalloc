@@ -217,7 +217,7 @@ salloc(usize size)
   }
 
   if ( !mem.ptr ) return nullptr;
-  micron::bzero(mem.ptr, mem.len);
+  micron::bzero(mem.ptr, __fib_doctor ? size : mem.len);
 
   return mem.ptr;
 }
@@ -231,6 +231,8 @@ dealloc(byte *ptr)
   // WARNING: teardown can hand us a pointer allocated by libc
   // ignore foreign pointers here since we have no way to recover their allocator
   if ( !__route_dealloc(ptr, 0) ) [[unlikely]] {
+    ABC_DOCTOR(doctor::rejected_free(ptr, __FILE__, __LINE__); if constexpr ( __default_doctor_rescue ) return;)
+    if constexpr ( __default_enforce_provenance ) (void)fail_state();
     (void)ptr;
   }
 }
@@ -347,6 +349,7 @@ launder_chunk(usize size)
     micron::exc<micron::except::memory_error_abc_launder>("launder(): temporal allocation failed, out of memory");
     return { nullptr, 0 };
   }
+  ABC_DOCTOR(doctor::mark_chunk_alloc(mem.ptr);)
   return mem;
 }
 
@@ -478,8 +481,9 @@ aligned_retire(micron::__chunk<byte> memory, usize alignment)
   aligned_retire(memory.ptr, alignment);
 }
 
+template<bool Chunk>
 [[nodiscard]] inline micron::__chunk<byte>
-resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
+__resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
 {
   if ( old.ptr == nullptr ) return balloc(size);
   if ( size == 0 ) {
@@ -490,7 +494,11 @@ resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
   if ( !owner ) return {};
   if constexpr ( __default_multithread_safe ) {
     if ( owner != __current_arena() ) {
-      micron::__chunk<byte> next = balloc(size);
+      micron::__chunk<byte> next;
+      if constexpr ( __fib_doctor && !Chunk )
+        next = { alloc(size), size };
+      else
+        next = balloc(size);
       if ( next.ptr == nullptr ) return { nullptr, 0 };
       const usize retained = micron::min(preserve_bytes, old.len, next.len);
       if ( retained != 0 ) micron::memcpy(next.ptr, old.ptr, retained);
@@ -500,7 +508,14 @@ resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
   }
   byte *ptr = owner->resize(old.ptr, size, preserve_bytes);
   if ( ptr == nullptr ) return { nullptr, 0 };
+  ABC_DOCTOR(if constexpr ( Chunk ) doctor::mark_chunk_alloc(ptr);)
   return { ptr, owner->__size_of_alloc(micron::ptr_cast<addr_t *>(ptr)) };
+}
+
+[[nodiscard]] inline micron::__chunk<byte>
+resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
+{
+  return __resize_chunk<true>(old, size, preserve_bytes);
 }
 
 [[nodiscard]] inline micron::__chunk<byte>
@@ -634,7 +649,7 @@ realloc(void *ptr, usize size)
   }
 
   const usize old_size = query_size(old);
-  micron::__chunk<byte> result = resize_chunk({ old, old_size }, size, old_size);
+  micron::__chunk<byte> result = __resize_chunk<false>({ old, old_size }, size, old_size);
   if ( !result.ptr ) [[unlikely]] {
     if ( old_size ) return nullptr;      // keep the old grant live on failure
     ABC_DOCTOR(if ( doctor::on_bad_free(reinterpret_cast<byte *>(ptr), size, "realloc(): pointer not recognised or allocation OOM",
@@ -651,6 +666,11 @@ free(void *ptr)
   if ( !ptr ) [[unlikely]]
     return;
   byte *const p = reinterpret_cast<byte *>(ptr);
+  if constexpr ( __default_enforce_provenance || __fib_doctor ) {
+    auto *raw = __aligned_base_of(p);
+    dealloc(raw ? raw : p);
+    return;
+  }
   auto *me = __current_arena();
   if ( !me ) [[unlikely]] {
     auto *raw = __aligned_base_of(p);

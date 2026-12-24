@@ -43,7 +43,7 @@ private:
     bind(byte *p, __fib_run &r, unsigned i, __fib_interval sizes, bool released) noexcept
     {
       // a live byte alone cannot account for trimming or temporal reuse
-      if ( r.trim || r.temporal ) {
+      if ( ABC_FIB_CACHE_LIMITS || r.trim || r.temporal ) {
         *this = {};
         return;
       }
@@ -58,7 +58,16 @@ private:
   usize inventory[__fib_rank_count]{};
   unsigned rank_mask{};
   unsigned next_layout{ __fib_provisioned ? 3u : 0u };
-  static constexpr u16 parked_limit = 256;
+
+  [[gnu::always_inline]] bool
+  parked_full(const __fib_run &r) const noexcept
+  {
+#if ABC_FIB_CACHE_LIMITS
+    return parked_count[r.rank] >= __fib_cache_limits[r.tier];
+#else
+    return parked_count[r.rank] == 256;
+#endif
+  }
   u16 parked_count[__fib_rank_count]{};
   __fib_run *active[__fib_classes]{}, *vacant[__fib_classes]{}, *parked[__fib_rank_count]{}, *quarantined[__fib_rank_count]{};
   __fib_direct *large{}, *idle_direct{}, *retired_direct{}, *direct_cache[sizeof(usize) * 8]{};
@@ -98,10 +107,10 @@ private:
   }
 
   __fib_magazine<__fib_run_batch> recent[__fib_classes_by_size.count]{};
-  static constexpr bool hot_enabled = !__fib_doctor && !__default_collect_stats && __default_per_class_free_cache
-                                      && !__default_persistent_mode && !__default_launder && !__default_redzone && !__default_zero_on_alloc
-                                      && !__default_zero_on_free && !__default_poison_on_free && !__default_full_on_free
-                                      && !__default_sanitize && !__default_oom_enable;
+  static constexpr bool hot_enabled
+      = !__default_enforce_provenance && !__fib_doctor && !__default_collect_stats && __default_per_class_free_cache
+        && !__default_persistent_mode && !__default_launder && !__default_redzone && !__default_zero_on_alloc && !__default_zero_on_free
+        && !__default_poison_on_free && !__default_full_on_free && !__default_sanitize && !__default_oom_enable;
   static constexpr usize window_limit = initial_windows + 8 + (hot_enabled ? retain_budget / (__fib_units * __fib_unit) : 0);
   __mpsc_free_queue<__fib_inbox_size> inbox{};
   micron::atomic_token<usize> pending{ 0 };
@@ -112,7 +121,7 @@ private:
   static T *
   metadata() noexcept
   {
-    auto *p = __fib_map(sizeof(T), micron::prot_read | micron::prot_write);
+    auto *p = __fib_map_metadata<T>();
     return p ? new (p) T{} : nullptr;
   }
 
@@ -314,9 +323,31 @@ private:
     return false;
   }
 
-  __fib_run *
-  reserve_run(u8 rank) noexcept
+#if ABC_FIB_SHEET_LIMITS
+  // NOTE: at the tier limit only windows already charged to that tier may supply a run
+  bool
+  limited_window(u8 tier, u8 rank, __fib_window *&choice) noexcept
   {
+    unsigned count = 0;
+    for ( auto *w = windows; w; w = w->next ) {
+      for ( const auto &r : w->runs ) {
+        if ( !r.node || r.tier != tier ) continue;
+        ++count;
+        if ( !w->frozen && (w->tree.mask & (~0u << rank)) ) choice = w;
+        break;
+      }
+    }
+    return count >= __fib_sheet_limits[tier];
+  }
+#endif
+
+  __fib_run *
+  reserve_run(u8 rank, [[maybe_unused]] u8 tier) noexcept
+  {
+#if ABC_FIB_SHEET_LIMITS
+    __fib_window *choice = nullptr;
+    if ( limited_window(tier, rank, choice) ) return choice ? take_run(*choice, rank) : nullptr;
+#endif
     unsigned possible = rank_mask & (~0u << rank);
     if ( !possible ) {
       // keep one grant per rank so alternating sizes can reuse both
@@ -339,7 +370,12 @@ private:
         return nullptr;
       possible = rank_mask & (~0u << rank);
     }
-    auto &w = *ranks[micron::countr_zero(possible)];
+    return take_run(*ranks[micron::countr_zero(possible)], rank);
+  }
+
+  [[gnu::always_inline]] __fib_run *
+  take_run(__fib_window &w, u8 rank) noexcept
+  {
     unsigned before = w.tree.mask;
     const u16 id = w.tree.take(rank);
     sync_ranks(w, before, w.tree.mask);
@@ -458,7 +494,7 @@ private:
     const usize stride = ((usize(cls) * 32 + __fib_head + __fib_rz + 31) / 32) * 32;
     const usize goal = cls > 16 ? 16 : 8;
     const usize pages = micron::min((stride * goal + __fib_unit - 1) / __fib_unit, usize(__fib_topology.sizes[__fib_topology.max_rank]));
-    auto *r = reserve_run(__fib_ranks.entries[pages]);
+    auto *r = reserve_run(__fib_ranks.entries[pages], __fib_tier(usize(cls) * 32 - 1));
     if ( !r ) return nullptr;
     const usize bytes = usize(__fib_topology.sizes[__fib_topology.nodes[r->node].rank]) * __fib_unit;
     r->cls = cls;
@@ -490,7 +526,7 @@ private:
       store_slot(item.ptr, r, item.slot);
     else {
       r.used = 0;
-      if ( parked_count[r.rank] == parked_limit )
+      if ( parked_full(r) )
         release_run(r);
       else
         park(r);
@@ -516,7 +552,7 @@ private:
   {
     if ( r.set(slot, false) )
       purge(*r.window);
-    else if ( reinterpret_cast<uintptr_t>(p) == last_magazine_ptr && !hot.available && !r.trim ) [[unlikely]]
+    else if ( !ABC_FIB_CACHE_LIMITS && reinterpret_cast<uintptr_t>(p) == last_magazine_ptr && !hot.available && !r.trim ) [[unlikely]]
       hot.bind(p, r, slot, __fib_classes_by_size.requests[r.cls - 1], true);
     else
       store_slot(p, r, slot);
@@ -594,8 +630,7 @@ private:
   [[gnu::always_inline]] bool
   cache_whole(__fib_run &r) noexcept
   {
-    const auto rank = r.rank;
-    if ( r.tier > 3 || parked_count[rank] == parked_limit ) return false;
+    if ( r.tier > 3 || parked_full(r) ) return false;
     if ( r.set(0, false) )
       purge(*r.window);
     else {
@@ -609,7 +644,7 @@ private:
   whole(u8 rank, usize size) noexcept
   {
     if ( auto *r = parked[rank] ) return take_parked(*r, rank);
-    auto *r = reserve_run(rank);
+    auto *r = reserve_run(rank, __fib_tier(size));
     if ( !r ) return {};
     const usize bytes = usize(__fib_topology.sizes[rank]) * __fib_unit;
     r->capacity = bytes - __fib_diagnostic;
@@ -663,6 +698,11 @@ private:
       }
       drop_direct(*d);
     }
+#if ABC_FIB_SHEET_LIMITS
+    unsigned mappings = 0;
+    for ( auto *entry = large; entry; entry = entry->next ) ++mappings;
+    if ( mappings >= __fib_sheet_limits[4] ) return {};
+#endif
     const usize step = micron::max(__system_pagesize, micron::min(__sheet_align, (usize{ 1 } << index) / 16));
     const auto padded = micron::math::arith::checked::add(size, step - 1 + __fib_diagnostic);
     if ( padded.overflow ) [[unlikely]]
@@ -765,10 +805,11 @@ private:
       if ( i < 0 || !r->has(i) ) return false;
       slot = i;
       size = r->cls ? r->lengths.get(slot, r->capacity) : usize(r->capacity);
-      if constexpr ( __default_redzone ) {
+      if constexpr ( __default_redzone && !__fib_doctor ) {
         if ( r->cls && !verify_redzone(p, size) ) return fail_state();
       }
     }
+    ABC_DOCTOR(if ( !doctor::check_release(p, size, r && r->cls ? 1 : 2, remote) ) return true;)
     if ( p == hot.ptr ) hot = {};
     const usize scrub = claimed && claimed < size ? claimed : size;
     if ( !range->frozen ) {
@@ -839,7 +880,7 @@ private:
     }
     if constexpr ( __default_persistent_mode ) return true;
     if ( !retire && !w.frozen && __default_per_class_free_cache && !__default_launder && r->tier <= 3 ) {
-      if ( parked_count[node.rank] == parked_limit ) {
+      if ( parked_full(*r) ) {
         release_run(*r);
         return true;
       }
@@ -905,17 +946,17 @@ public:
     while ( large ) drop_direct(*large);
     if ( standby ) {
       __fib_unback(*standby);
-      __fib_unmap(standby, sizeof(*standby));
+      __fib_unmap_metadata(standby);
     }
     while ( idle_window ) {
       auto *w = idle_window;
       idle_window = w->next;
-      __fib_unmap(w, sizeof(*w));
+      __fib_unmap_metadata(w);
     }
     while ( idle_direct ) {
       auto *d = idle_direct;
       idle_direct = d->next;
-      __fib_unmap(d, sizeof(*d));
+      __fib_unmap_metadata(d);
     }
   }
 
@@ -1117,6 +1158,7 @@ public:
     if ( check_oom() ) abort_state();
     auto &last = last_temporal[temporal_key(n)];
     if ( last.ptr ) sync_remote();
+    ABC_DOCTOR(if ( last.ptr && doctor::quarantined(last.ptr) ) forget_temporal(last);)
     if ( last.ptr && last.len >= n ) return last;
     auto next = allocate(n);
     if ( !next.ptr ) return {};
@@ -1239,7 +1281,8 @@ public:
       pop(p);
       return nullptr;
     }
-    if ( n <= old && !(__default_redzone && __fib_lookup(p)->frozen) ) {
+    ABC_DOCTOR(if ( doctor::quarantined(p) ) return nullptr;)
+    if ( n <= old && !((__default_redzone || __fib_doctor) && __fib_lookup(p)->frozen) ) {
       if constexpr ( __default_redzone ) {
         auto *range = __fib_lookup(p);
         if ( !range->direct )
@@ -1249,6 +1292,7 @@ public:
               return nullptr;
             }
             r->lengths.put(unsigned(r->index(p)), n);
+            ABC_DOCTOR(get_block_header(p)->order = static_cast<i32>(n + __hdr_offset);)
             if ( r->temporal && last_temporal[r->cls].ptr == p ) last_temporal[r->cls].len = n;
             write_redzone(p, n);
           }
@@ -1355,6 +1399,7 @@ public:
     sync_remote();
     auto *r = __fib_lookup(p);
     if ( !r || r->owner != this ) return;
+    ABC_DOCTOR(doctor::forget_region(r->base, r->bytes);)
     if ( r->direct ) {
       auto &d = *static_cast<__fib_direct *>(r);
       for ( auto &entry : direct_cache )
@@ -1379,11 +1424,11 @@ public:
   }
 
   bool
-  __remote_push(byte *p, usize size) noexcept
+  __remote_push(byte *p, usize size, __fib_region *range = nullptr) noexcept
   {
     if ( inbox.push(p, size) ) [[likely]]
       return true;
-    auto *range = __fib_lookup(p);
+    if ( !range ) range = __fib_lookup(p);
     if ( !range || range->owner != this ) return false;
     __fib_deferred *d;
     unsigned slot = 0;
@@ -1420,7 +1465,8 @@ public:
     d->ready[word] |= bit;
     if ( size == __remote_tombstone_size ) d->retire[word] |= bit;
     d->claimed.put(slot, size);
-    pending.fetch_add(1, micron::memory_order_release);
+    // NOTE: overflow_lock serializes writers while readers only sample the count
+    pending.store(pending.get(micron::memory_order_relaxed) + 1, micron::memory_order_release);
     return true;
   }
 
@@ -1505,7 +1551,7 @@ private:
         while ( count < Budget / 2 && overflow_head ) {
           saved[count++] = pop_overflow();
         }
-        pending.sub_fetch(count, micron::memory_order_release);
+        pending.store(pending.get(micron::memory_order_relaxed) - count, micron::memory_order_release);
       }
       for ( unsigned i = 0; i < count; ++i ) {
         m = saved[i];
@@ -1527,7 +1573,12 @@ private:
   [[gnu::noinline]] void
   poll_inbox() noexcept
   {
-    if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) {
+    const auto spilled = pending.get(micron::memory_order_relaxed);
+    if ( spilled >= 8 ) {
+      // share the lock across several spills when the backlog grows
+      drain_remote<4>();
+      remote_polls = 2;
+    } else if ( inbox.maybe_nonempty() || spilled ) {
       drain_remote<2>();
       remote_polls = 1;
     } else
@@ -1575,42 +1626,13 @@ public:
     return run && run->parked;
   }
 
-  template<class C>
-  void
-  __doctor_check_struct(C &ctx) const noexcept
-  {
-    ++ctx.arenas;
-    for ( auto *w = windows; w; w = w->next ) {
-      ++ctx.sheets;
-      if ( __fib_lookup(w->base) != w ) ctx.note("fib window owner index mismatch", w->base);
-      for ( unsigned rank = 0; rank < __fib_rank_count; ++rank ) {
-        unsigned n = 0;
-        for ( u16 id = w->tree.heads[rank]; id; id = w->tree.links[id].next ) {
-          if ( id > __fib_topology.count || ++n > __fib_topology.count || w->tree.state[id] != __fib_tree::available
-               || __fib_topology.nodes[id].rank != rank ) {
-            ctx.note("fib rank free list is inconsistent", w->base);
-            break;
-          }
-          ++ctx.freelist_nodes;
-        }
-      }
-    }
-  }
-
-  template<class C>
-  void
-  __doctor_walk_blocks(C &ctx) const noexcept
-  {
-    for ( auto *w = windows; w; w = w->next )
-      for ( auto &r : w->runs )
-        if ( r.node ) {
-          ctx.blocks += r.used;
-          unsigned live = 0;
-          for ( unsigned slot = 0; slot < r.slots; ++slot ) live += r.has(slot);
-          if ( r.used != live ) ctx.note("fib run live count mismatch", r.address);
-        }
-  }
+  template<class C> bool __doctor_check_struct(C &ctx) noexcept;
 #endif
+  friend struct __fib_detail_builder;
   friend struct __fib_inspect_builder;
 };
 }      // namespace abc
+
+#if defined(ABCMALLOC_DOCTOR_HELP)
+#include "fib_doctor.hpp"
+#endif
