@@ -25,6 +25,21 @@ check_slots()
 }
 
 bool
+check_rotation()
+{
+  abc::__arena owner;
+  auto *first = owner.push(32).ptr;
+  auto *second = owner.push(32).ptr;
+  if ( !first || !second || first == second ) return false;
+  if ( !owner.__hint_pop(first) || owner.__hint_pop(first) ) return false;
+  if ( owner.push(32).ptr != first || owner.__hot_base_of(first + 31) != first ) return false;
+  if ( !owner.__hint_pop(second) || owner.__hot_pop(second) ) return false;
+  auto larger = owner.push(33);
+  if ( !larger.ptr || larger.len < 33 || larger.ptr == first || larger.ptr == second ) return false;
+  return owner.push(32).ptr == second;
+}
+
+bool
 check_intervals()
 {
   for ( unsigned i = 0; i < 128; ++i ) {
@@ -50,6 +65,7 @@ int
 main()
 {
   if ( !check_slots() || !check_intervals() ) return 28;
+  if ( !check_rotation() ) return 29;
 
   // a 768 byte slot can span two pages and hit either hint
   // only the exact start can release it

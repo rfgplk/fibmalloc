@@ -27,6 +27,50 @@ faults()
 byte *small[1536];
 
 void
+whole_grants(abc::__arena &owner)
+{
+  constexpr usize size = 65536;
+  byte *items[16]{};
+  for ( unsigned round = 0; round < 2; ++round ) {
+    for ( unsigned i = 0; i < 16; ++i ) {
+      auto *p = items[i] = abc::alloc(size);
+      require(p && abc::query_size(p) >= size);
+      for ( usize j = 0; j < size; ++j ) p[j] = byte(i + j + round);
+    }
+    std::thread consumer([&] {
+      for ( unsigned i = 0; i < 16; ++i ) {
+        for ( usize j = 0; j < size; ++j ) require(items[i][j] == byte(i + j + round));
+        abc::dealloc(items[i], size);
+      }
+    });
+    consumer.join();
+    unsigned drained = 0;
+    while ( unsigned n = owner.__remote_drain() ) drained += n;
+    require(drained == 16);
+    for ( auto *p : items ) require(!abc::is_present(p));
+  }
+}
+
+void
+large_grant(abc::__arena &owner)
+{
+  constexpr usize size = 65'000'000;
+  auto *p = abc::alloc(size);
+  require(p && abc::query_size(p) >= size);
+  for ( usize i = 0; i < size; ++i ) p[i] = byte(i ^ (i >> 12));
+  std::thread consumer([&] {
+    for ( usize i = 0; i < size; ++i ) require(p[i] == byte(i ^ (i >> 12)));
+    abc::dealloc(p);
+  });
+  consumer.join();
+  require(owner.__remote_drain() == 1 && !abc::is_present(p));
+  auto *next = abc::alloc(size);
+  require(next && abc::query_size(next) >= size);
+  next[size - 1] = 42;
+  abc::dealloc(next);
+}
+
+void
 concurrent_releases(abc::__arena &owner)
 {
   constexpr unsigned producers = 4, count = 2048;
@@ -108,6 +152,8 @@ main()
   require(drained == 1536);
   for ( auto p : small ) require(!abc::is_present(p));
   concurrent_releases(*owner);
+  whole_grants(*owner);
+  large_grant(*owner);
   auto *p = abc::alloc(97);
   p[96] = 91;
   const auto failed = abc::resize_chunk({ p, 97 }, ~usize{}, 97);

@@ -61,6 +61,8 @@ class __mpsc_free_queue
   alignas(__cache_line) __cell __cells[__capacity];
   // a stalled producer must lose the compare exchange even after a full turn of the cell tag
   alignas(__cache_line) micron::atomic_token<u64> __tail;
+  // Keep the last observed head on the producers' line. A stale value only underestimates space.
+  usize __cached_head{};
   alignas(__cache_line) usize __head;
 
 public:
@@ -112,7 +114,12 @@ public:
       if constexpr ( PointersOnly ) {
         // WARNING: a null cell may already be reserved by a delayed producer
         // only the consumer's release of head makes the cell reusable
-        if ( tail - micron::atom::load(&__head, micron::atomic_acquire) >= __capacity ) return false;
+        if ( tail - micron::atom::load(&__cached_head, micron::atomic_acquire) >= __capacity ) [[unlikely]] {
+          const auto head = micron::atom::load(&__head, micron::atomic_acquire);
+          if ( tail - head >= __capacity ) return false;
+          // Other producers can reuse cells only after observing the consumer's release.
+          micron::atom::store(&__cached_head, head, micron::atomic_release);
+        }
         if ( __tail.compare_exchange_weak(tail, tail + 1u, micron::memory_order_relaxed, micron::memory_order_relaxed) ) {
           c.store(p, micron::memory_order_release);
           return true;

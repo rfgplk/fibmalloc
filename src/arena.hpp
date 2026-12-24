@@ -27,7 +27,7 @@ public:
 
 private:
   using chunk = micron::__chunk<byte>;
-  static constexpr unsigned idle_poll_interval = 8;
+  static constexpr unsigned idle_poll_interval = __fib_pointer_inbox ? 16 : 8;
   u8 remote_polls{ 1 }, remote_delay{};
 
   struct last_slot {
@@ -53,7 +53,7 @@ private:
 
   static constexpr unsigned class_count = __fib_classes_by_size.count;
   u32 active_classes{};
-  uintptr_t last_small_ptr{};
+  u8 last_magazine{};
 
   __fib_window *windows{}, *standby{};
   __fib_window *ranks[__fib_rank_count]{};
@@ -561,7 +561,8 @@ private:
   {
     if ( r.set(slot, false) )
       purge(*r.window);
-    else if ( !ABC_FIB_CACHE_LIMITS && reinterpret_cast<uintptr_t>(p) == last_small_ptr && !hot.available && !r.trim ) [[unlikely]]
+    // A rotating set of equal-sized objects can use the same fast path as a single object.
+    else if ( !ABC_FIB_CACHE_LIMITS && r.magazine == last_magazine && !hot.available && !r.trim ) [[unlikely]]
       hot.bind(p, r, slot, __fib_classes_by_size.requests[r.cls - 1], true);
     else
       store_slot(p, r, slot);
@@ -597,7 +598,7 @@ private:
     ++r->used;
     if ( !left && (word || !r->unused(1)) ) unlink_run(*r);
     auto *p = r->address + usize(slot) * r->stride;
-    if constexpr ( hot_enabled ) last_small_ptr = reinterpret_cast<uintptr_t>(p);
+    if constexpr ( hot_enabled ) last_magazine = r->magazine;
     return { p, r->lengths.get(slot, r->capacity) };
   }
 
@@ -1073,8 +1074,7 @@ public:
         if ( !cache.empty() ) [[likely]] {
           const auto entry = cache.take();
           entry.run->set(entry.slot, true);
-          // build the full cache entry only if this slot comes straight back
-          last_small_ptr = reinterpret_cast<uintptr_t>(entry.ptr);
+          last_magazine = u8(index);
           return { entry.ptr, entry.run->capacity };
         }
         auto *r = active[index];
@@ -1584,8 +1584,8 @@ private:
     }
     u32 limit = Budget;
     if constexpr ( Budget == 2 ) {
-      // save the second release for overflow or a ring with a full poll interval of work
-      if ( !count && !inbox.ready_at(idle_poll_interval) ) limit = 1;
+      // Service two entries once the backlog exceeds eight, even after a longer idle interval.
+      if ( !count && !inbox.ready_at(8) ) limit = 1;
     }
     while ( count < limit && inbox.pop(m) ) {
       consume(m);

@@ -28,6 +28,18 @@ poll(abc::__arena &owner, unsigned count, unsigned expected)
 }
 
 bool
+idle()
+{
+  abc::__arena owner;
+  auto *p = owner.push(32).ptr;
+  if ( !p ) return false;
+  owner.__poll_remote();
+  if ( !owner.__remote_push(p, 0) ) return false;
+  for ( unsigned i = 0; i < 16; ++i ) owner.__poll_remote();
+  return !owner.present(reinterpret_cast<addr_t *>(p)) && !owner.__remote_drain();
+}
+
+bool
 backlog(unsigned posts)
 {
   abc::__arena owner;
@@ -56,4 +68,5 @@ main()
   if ( !poll(owner, abc::__fib_inbox_size + 8, 4) ) return 4;
   if constexpr ( abc::__fib_pointer_inbox && abc::__fib_inbox_size >= 32 )
     if ( !backlog(0) || !backlog(2) || !backlog(8) ) return 5;
+  if ( !idle() ) return 6;
 }
