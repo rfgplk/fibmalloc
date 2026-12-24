@@ -210,7 +210,7 @@ g++ -std=c++23 -O2 -static -no-pie -ffreestanding -nostdlib -fno-stack-protector
 ./freestanding
 ```
 
-For i386, ARMv7 and AArch64, [the freestanding runner](scripts/freestanding.py) lists the target flags, startup assembly and QEMU commands. Adjust the toolchain paths for your installation. Freestanding builds default to single-threaded operation. Define `MICRON_ABC_MT` when supplying the threading runtime.
+For i386, ARMv7 and AArch64, [the freestanding runner](scripts/freestanding.py) lists the target flags, startup assembly and QEMU commands. Adjust the toolchain paths for your installation. For threaded programs, define `MICRON_ABC_MT=1` for every translation unit, including startup. The amd64 profile already enables it. The [native threading test](tests/smoke/abi/freestanding_threads.cpp) uses micron's `auto_thread`, TLS and barriers. It checks cross-thread frees, retirement, thread exit and arena reuse with both the default inbox and a two-entry inbox.
 
 ------
 
@@ -237,6 +237,7 @@ python3 scripts/run_vs.py --list
 scripts/guarded.sh python3 scripts/run_benches.py --quick
 scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
 scripts/guarded.sh python3 scripts/run_vs.py threads --allocator abc --save worker-comparison
+scripts/guarded.sh python3 scripts/run_vs.py threads --freestanding --allocator abc --save native-comparison
 scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
 scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
 scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
@@ -252,6 +253,8 @@ With no names, the runners cover the regular groups below. Use `--quick` to try 
 | `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
 | `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
 | `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
+
+On amd64, `threads --freestanding` links the driver with micron startup and uses `micron::auto_thread`, TLS and `micron::barrier`. The runner checks the ELF file for a dynamic loader and shared dependencies. The same loop, counters, sample sizes and output tables work in both modes. Keep these runs separate because barrier and thread costs differ. For a freestanding comparison use `--allocator abc` or pass a static build of the same driver with `--exe`. Preloaded libraries require the hosted driver.
 
 ###### Comparison providers
 
@@ -284,9 +287,13 @@ The shard tracks free nodes at each rank. A compile-time table tells it how many
 
 On the ordinary cache-enabled path, an exhausted rank above eight pages can reclaim a retained window with no live slots. The search visits up to eight window links and examines up to two candidate windows. It preserves frozen windows, temporal and quarantined runs, and runs for explicitly provisioned slot classes. Returning cached runs to the Fibonacci tree lets their siblings coalesce on already prefaulted pages.
 
-A remote free normally posts to the owner's inbox. When the inbox fills, producers share a per-arena spin lock to update bitmaps embedded in the run or dedicated mapping. Increasing the inbox size can absorb larger bursts while the owner waits. An ordinary drain processes at most 64 items. On the cache-enabled path the owner normally polls for one or two releases. With at least eight spills it handles up to four releases every second arena lookup, sharing a lock acquisition across two spills.
+A remote free normally posts to the owner's inbox. The ordinary 64-bit threaded configuration fits 512 pointers into 4 KiB of cells. Each producer reserves a position and publishes a pointer. Only the owner can release a position for reuse. A producer that reserves a position and stalls leaves a gap that the owner must wait for during a snapshot drain. Ordinary polls can return immediately at that gap.
 
-At normal thread exit the owner drains pending frees before returning the shard to the pool. Releases posted after that drain can stay queued until another worker adopts the shard. Work on unrelated shards cannot drain them. When shrinking a pool, finish cross-thread releases before shutting down the owning workers if prompt reclamation matters.
+The bitmap in each run or dedicated mapping handles overflow without allocating. The pointer-only inbox also sends retirements through the bitmap to preserve the tombstone. Builds with sized scrubbing, Doctor or detailed inspection keep the full records, as do 32-bit builds. Those records include the pointer, claimed size and cell sequence number.
+
+An explicit drain handles up to 64 releases. On the cache-enabled path a shallow poll handles one or two. With a deeper pointer backlog and no spills, the owner drains up to four entries every four arena lookups. Each outgoing remote free can defer one lookup, up to the number drained. This gives a worker time to reuse returned grants while exchanging objects with a peer. A worker that only allocates still polls every four lookups. With at least eight spills the owner handles up to four entries every second lookup.
+
+At normal thread exit the owner drains pending frees before returning the shard to the pool. A thread that only frees other workers' grants can post directly without claiming a shard. This also handles micron's cleanup of thread arguments after the arena exit hook. Releases posted after the owner's drain can stay queued until another worker adopts the shard. Work on unrelated shards cannot drain them. When shrinking a pool, finish cross-thread releases before shutting down the owning workers if prompt reclamation matters.
 
 Once a worker reaches its retention limit, empty high-water windows are unpublished when their live objects leave them. An active owner can also keep one full prefaulted backing for its next window. Explicit relinquish returns the specified window’s backing immediately. Each build publishes a read-only version 2 `FIBI` descriptor in the `.micron.fibmalloc` ELF section. It describes the offsets needed to inspect byte-per-slot liveness, runs, windows and dedicated mappings. The companion `.micron.fibmalloc.roots` section holds the process addresses relocated by the loader.
 
@@ -323,7 +330,7 @@ With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough
 | `FIBMALLOC_RUN_BATCH` | `0` | Set to `1` to replace each small-class slot cache with a bitmap covering up to 64 slots in one run. |
 | `FIBMALLOC_SUBTREE_RECLAIM` | `0` | Set to `1` to let a large rank request reclaim an empty Fibonacci subtree when a live or protected run prevents reclaiming the whole window. |
 | `FIBMALLOC_RUN_HINT_COUNT` | `256` | Sets the number of direct-mapped page-to-run hints per worker. Use a positive power of two. The tested value `1024` costs 12 KiB extra per amd64 shard and reduces collisions on randomized frees. |
-| `FIBMALLOC_INBOX_SIZE` | `64` | Remote frees per worker before overflow. Use a power of two of at least 2. Each entry occupies a cache line. With 64-byte lines, `1024` adds 60 KiB per arena and initializes 960 extra entries on first use. |
+| `FIBMALLOC_INBOX_SIZE` | `512` or `64` | Remote frees per worker before overflow. Use a power of two of at least 2. The 64-bit pointer inbox defaults to 512 entries of 8 bytes. Full records default to 64 entries of one cache line each. |
 
 The retention budget rounds down to full windows and applies only to extra published capacity above the ordinary high-water threshold. The amd64 default permits twelve extra 2 MiB windows. Each guarded window has 511 usable 4 KiB pages. Provisioning, the single spare, metadata and the application's live working set have separate costs. An unconfigured amd64 worker still starts at 64 KiB. A sleeping worker keeps its cache. At normal worker exit the shard releases the spare and eligible extra backing. Queued or live grants, frozen windows, temporal or quarantined runs and explicitly provisioned classes retain their protections.
 
@@ -418,16 +425,18 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 ###### Multithreaded allocation
 
-The [two-worker comparison across all 12 configurations](benches/results/threads-all.md) reports latency, worker CPU time, elapsed time and peak RSS for local frees and cross-thread exchanges. In seven rounds of 65,536 pairs per process, 4 KiB exchanges took 828 ticks at p50 and 9,717 at p99.9 for default fibmalloc. Gperftools TCMalloc led that case at 279 and 4,071 ticks.
-
-In a separate comparison with pinned abcmalloc, two workers replacing **their own** 32 B and 4 KiB objects took 108 and 138 median ticks per pair with fibmalloc, compared with 132 and 198 for abcmalloc. When they **exchanged 256 pointers** per batch, fibmalloc had slower medians and shorter p99.9 latency. For 4 KiB exchanges the median was 885 versus 396 ticks and p99.9 was 10,674 versus 323,583 ticks.
+The [remote-free comparison](benches/results/threads-remote.md) covers 12 configurations and the previous fibmalloc build. In seven hosted rounds of 65,536 pairs per process, the 4 KiB exchange took **323.7 ns of worker CPU per pair**, down from 461.8 ns. Gperftools TCMalloc used 171.9 ns and pinned abcmalloc used 424.9 ns. The fibmalloc median fell from 834 to 378 ticks and p99.9 fell from 10,650 to 7,143 ticks. Peak RSS fell from 17,320 to 16,644 KiB.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/threads.github.png">
-  <img alt="Paired cost ratios for one worker, two local workers and two workers exchanging batches at three request sizes" src="benches/charts/threads.light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="benches/charts/threads-remote.github.png">
+  <img alt="Hosted release and replacement costs relative to abcmalloc and fibmalloc at 291e3af" src="benches/charts/threads-remote.light.png">
 </picture>
 
-The [threaded results](benches/results/threads.md) include seven rounds of 200,000 pairs per process, the original build, a tuning-only control, CPU time, elapsed time, worker startup, cold fills and peak RSS. The host was heavily loaded. Compared with original fibmalloc, the revised overflow handling lowered paired handoff CPU time by 2–5%. Mixed and 4 KiB handoff wall times increased by 22–23%. A [million-pair local repeat](benches/results/threads.md#million-pair-local-repeat) matched the tuning-only control at p50 on all six local traces. The single-worker mixed-size p99.9 was 14% higher than original fibmalloc. These measurements do not establish a general throughput gain.
+The chart compares the new queue against abcmalloc and the 64-entry inbox at `291e3af`. Negative percentage changes in the [paired tables](benches/results/threads-remote.md#hosted-comparison) mean a lower cost. The host was heavily loaded. Small and mixed exchanges used less worker CPU time. Paired elapsed times rose by 6.7% and 8.4% respectively. In the [million-pair repeat](benches/results/threads-remote.md#million-pair-local-repeat), local CPU time rose by 0.5–1.5% and two-worker local 4 KiB p99.9 rose by 3.1%.
+
+In the [freestanding comparison](benches/results/threads-remote.md#freestanding-comparison) with micron's own threading runtime, the median CPU cost of a 4 KiB exchange fell from 467.3 to 325.6 ns per pair. Pinned abcmalloc took 429.3 ns. The [16-worker rigor soaks](benches/results/threads-remote.md#correctness) passed in both runtimes.
+
+Earlier results cover the [original 12 configurations](benches/results/threads-all.md), [optional diagnostics and polling controls](benches/results/threads.md) and a [million-pair local repeat](benches/results/threads.md#million-pair-local-repeat).
 
 ###### Latency and cycles
 
@@ -522,10 +531,11 @@ Run the following targets from the repository root. The standalone build and its
 | `ninja soak` | Four long soaks at 65,536,000 operations each, including all ten random seeds and both 16-worker tests |
 | `ninja abcmalloc_tests` | Original standalone core, rigor and Doctor target groups. The single-thread soak uses the operation cap |
 | `ninja cross` | Original ARMv7 and AArch64 matrix, Fibonacci oracles, slot batches and inspection offsets under QEMU |
-| `ninja freestanding` | Default and all-options static executables using micron startup on amd64, i386, ARMv7 and AArch64 |
+| `ninja freestanding` | Static executables using micron startup on amd64, i386, ARMv7 and AArch64, plus two native amd64 threading runs |
 | `ninja bench` | Regular local benchmarks |
 | `ninja bench_vs` | Matched comparisons with available peers |
 | `ninja bench_threads`, `ninja bench_threads_vs` | Worker scaling and remote handoffs locally or against pinned abcmalloc |
+| `ninja bench_threads_freestanding` | The same nine traces with native amd64 micron threads and static startup |
 | `ninja build_vs` | Build all six local allocator checkouts without running benchmarks |
 | `ninja bench_allocations`, `ninja bench_allocations_vs` | Local or comparison allocation profiles |
 | `ninja legacy` | All six original benchmark programs against each allocator |

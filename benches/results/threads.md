@@ -1,5 +1,7 @@
 # Threaded allocation on 24 December 2026
 
+These measurements describe the 64-entry inbox at `291e3af`. See the [follow-up comparison](threads-remote.md) for the current queue and native micron threads.
+
 [Process medians](threads.bbench) · [Raw rounds, flags and build hashes](threads.json) · [Driver](../fib_threads.cpp) · [Chart code](../../scripts/thread_chart.py)
 
 <picture>

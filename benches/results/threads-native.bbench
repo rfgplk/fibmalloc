@@ -1,0 +1,87 @@
+=== fibmalloc comparison ===
+
+[worker pairs, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc              65536         105         177         345      124.44       53.30        8.04         748         748
+solo-32                 baseline               65536         111         180         471      308.17       56.59        3.24         748         748
+solo-32                 abcmalloc              65536         132         165         513      315.58       62.08        3.17         644         644
+dual-32                 fibmalloc              65536         108         174         312      216.05       53.82        4.63        1284        1284
+dual-32                 baseline               65536         108         189         498      223.67       55.34        4.47        1280        1280
+dual-32                 abcmalloc              65536         132         162         393      179.02       60.74        5.59        1096        1096
+swap-32                 fibmalloc              65536         135        1059        5052    14911.02      140.16        0.07        1696        1696
+swap-32                 baseline               65536         207        1323        5697    15082.62      161.91        0.07        1700        1700
+swap-32                 abcmalloc              65536         162         735       75519    11917.79      168.66        0.08        1172        1172
+solo-mixed              fibmalloc              65536         117         291         786      394.12       62.34        2.54        1592        1592
+solo-mixed              baseline               65536         117         300         900      349.85       62.85        2.86        1596        1596
+solo-mixed              abcmalloc              65536         162         366         840      481.12       77.42        2.08         796         796
+dual-mixed              fibmalloc              65536         117         282         654      120.67       63.05        8.29        2888        2888
+dual-mixed              baseline               65536         120         273         720      199.79       63.92        5.01        2892        2892
+dual-mixed              abcmalloc              65536         165         357         813      253.59       77.53        3.94        1384        1384
+swap-mixed              fibmalloc              65536         327        1719        5748    18412.46      225.67        0.05        3896        3896
+swap-mixed              baseline               65536         408        2112        6081    19898.35      261.41        0.05        3800        3800
+swap-mixed              abcmalloc              65536         348        1119      150015    20369.78      276.12        0.05        1424        1424
+solo-4k                 fibmalloc              65536         141         297         672      349.76       67.85        2.86        3936        3936
+solo-4k                 baseline               65536         141         300         699      282.19       68.63        3.54        3936        3936
+solo-4k                 abcmalloc              65536         210         552        1125      436.75       92.19        2.29        2688        2688
+dual-4k                 fibmalloc              65536         141         282         657      137.48       67.04        7.27        7632        7632
+dual-4k                 baseline               65536         141         312         729      214.59       68.37        4.66        7628        7628
+dual-4k                 abcmalloc              65536         213         570        1218      306.92       93.01        3.26        5176        5176
+swap-4k                 fibmalloc              65536         390        2829        6966    16275.24      325.59        0.06       12540       12540
+swap-4k                 baseline               65536         855        3756       11022    15095.01      467.26        0.07       13256       13256
+swap-4k                 abcmalloc              65536         396        1323      334847    11059.32      429.30        0.09        9272        9272
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                       N     boot us  boot faults     cold us  cold faults
+------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc                256      162.79           62        6.83            0
+solo-32                 baseline                 256      168.31           62        6.92            0
+solo-32                 abcmalloc                256      144.88           36       22.84            6
+dual-32                 fibmalloc                256      173.75          122       13.69            1
+dual-32                 baseline                 256      170.94          122       15.85            1
+dual-32                 abcmalloc                256      173.09           72       29.63           13
+swap-32                 fibmalloc                256      200.28          122       13.71            1
+swap-32                 baseline                 256      183.14          122       13.63            1
+swap-32                 abcmalloc                256      180.05           72       30.21           13
+solo-mixed              fibmalloc                256      161.46           62      189.63          100
+solo-mixed              baseline                 256      169.54           62      188.82          100
+solo-mixed              abcmalloc                256      157.36           36       48.03           20
+dual-mixed              fibmalloc                256      187.35          122      226.57          201
+dual-mixed              baseline                 256      186.44          122      255.67          201
+dual-mixed              abcmalloc                256      208.32           72       63.48           42
+swap-mixed              fibmalloc                256      179.48          122      261.67          201
+swap-mixed              baseline                 256      174.46          122      234.55          201
+swap-mixed              abcmalloc                256      167.58           72       53.78           42
+solo-4k                 fibmalloc                256      166.78           62    10448.30          793
+solo-4k                 baseline                 256      165.00           62    14270.79          793
+solo-4k                 abcmalloc                256      156.55           36      985.69          515
+dual-4k                 fibmalloc                256      181.56          122     1810.23         1587
+dual-4k                 baseline                 256      188.62          122     1593.32         1587
+dual-4k                 abcmalloc                256      159.93           72     1035.47         1031
+swap-4k                 fibmalloc                256      176.96          122     1573.58         1587
+swap-4k                 baseline                 256      183.22          122     1596.32         1587
+swap-4k                 abcmalloc                256      217.85           72     1166.64         1031
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+----------------------------------------------------------------------------------------------------------------
+solo-32                 baseline                   7        0.95        0.70        0.66        0.99        0.95
+solo-32                 abcmalloc                  7        0.80        0.97        0.62        1.17        0.85
+dual-32                 baseline                   7        1.00        1.09        1.46        1.00        0.97
+dual-32                 abcmalloc                  7        0.80        0.96        1.44        1.17        0.88
+swap-32                 baseline                   7        0.65        0.90        0.88        1.00        0.87
+swap-32                 abcmalloc                  7        0.83        0.07        1.12        1.45        0.83
+solo-mixed              baseline                   7        1.00        0.91        1.72        1.00        0.98
+solo-mixed              abcmalloc                  7        0.72        0.88        0.98        2.01        0.81
+dual-mixed              baseline                   7        1.00        1.11        0.88        1.00        1.01
+dual-mixed              abcmalloc                  7        0.72        0.80        0.46        2.10        0.82
+swap-mixed              baseline                   7        0.82        0.91        0.85        1.03        0.84
+swap-mixed              abcmalloc                  7        0.95        0.04        0.99        2.74        0.80
+solo-4k                 baseline                   7        0.98        0.98        1.16        1.00        0.99
+solo-4k                 abcmalloc                  7        0.67        0.57        0.69        1.46        0.73
+dual-4k                 baseline                   7        0.98        0.93        0.86        1.00        0.99
+dual-4k                 abcmalloc                  7        0.66        0.53        0.32        1.47        0.72
+swap-4k                 baseline                   7        0.45        0.63        0.86        0.95        0.70
+swap-4k                 abcmalloc                  7        0.98        0.02        1.05        1.35        0.77
+
+=== done ===

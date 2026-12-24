@@ -1,0 +1,45 @@
+=== fibmalloc comparison ===
+
+[worker pairs, latency in ticks]
+op                      impl                       N         p50         p99       p99.9       ns/op   CPU ns/op   M pairs/s    peak KiB     end KiB
+----------------------------------------------------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc            1000000         108         174         345      251.24       54.02        3.98        4936        4872
+solo-32                 baseline             1000000         111         171         315      206.46       53.68        4.84        4932        4868
+dual-32                 fibmalloc            1000000         108         177         339      181.09       53.98        5.52        5420        5356
+dual-32                 baseline             1000000         108         171         417      189.56       53.29        5.28        5432        5368
+solo-mixed              fibmalloc            1000000         132         285         759      234.89       68.41        4.26        5860        5796
+solo-mixed              baseline             1000000         132         282         717      207.48       67.62        4.82        5872        5808
+dual-mixed              fibmalloc            1000000         120         276         681      186.56       62.13        5.36        7216        7152
+dual-mixed              baseline             1000000         120         273         684      194.28       60.98        5.15        7200        7136
+solo-4k                 fibmalloc            1000000         138         303         702      259.42       65.67        3.85        8104        8040
+solo-4k                 baseline             1000000         138         306         708      259.38       64.63        3.86        8120        8056
+dual-4k                 fibmalloc            1000000         138         297         675      247.54       65.22        4.04       11784       11720
+dual-4k                 baseline             1000000         138         291         663      193.16       64.50        5.18       11780       11716
+
+[slowest worker boot and cold fill (256 grants each), summed faults]
+op                      impl                       N     boot us  boot faults     cold us  cold faults
+------------------------------------------------------------------------------------------------------
+solo-32                 fibmalloc                256    11263.78           72        6.41            0
+solo-32                 baseline                 256    12789.87           72        6.44            0
+dual-32                 fibmalloc                256    15447.48          134       10.74            1
+dual-32                 baseline                 256    20445.06          134        9.45            1
+solo-mixed              fibmalloc                256    11129.35           72      197.31          100
+solo-mixed              baseline                 256    10040.54           72      209.55          100
+dual-mixed              fibmalloc                256    18970.07          134      231.41          201
+dual-mixed              baseline                 256    15516.79          134      224.63          201
+solo-4k                 fibmalloc                256    14746.22           72     1441.00          793
+solo-4k                 baseline                 256    10264.97           72     1423.94          793
+dual-4k                 fibmalloc                256    16435.00          134     1456.06         1587
+dual-4k                 baseline                 256    17286.88          134     1440.24         1587
+
+[median paired ratios, fibmalloc / peer, N in pairs]
+op                      impl                       N         p50       p99.9       ns/op    peak RSS   CPU ns/op
+----------------------------------------------------------------------------------------------------------------
+solo-32                 baseline                   7        0.97        1.06        0.99        1.00        1.00
+dual-32                 baseline                   7        1.00        0.99        1.06        1.00        1.01
+solo-mixed              baseline                   7        1.02        1.02        1.10        1.00        1.01
+dual-mixed              baseline                   7        1.00        0.97        0.96        1.00        1.02
+solo-4k                 baseline                   7        1.00        0.99        0.88        1.00        1.01
+dual-4k                 baseline                   7        1.00        1.03        1.17        1.00        1.01
+
+=== done ===

@@ -2,11 +2,17 @@
 
 ## Threaded allocation on 24 December 2026
 
+[Remote frees and native micron threading](threads-remote.md) · [Hosted rounds](threads-remote.json) · [Hosted medians](threads-remote.bbench) · [Freestanding rounds](threads-native.json) · [Freestanding medians](threads-native.bbench)
+
+The new 512-pointer inbox holds two full handoff batches in the same space as the previous 64 full records. In the hosted 4 KiB exchange, paired worker CPU time fell by 32.6% and p99.9 latency fell by 32.4%. The tables separate default, provisioned and previous builds, pinned abcmalloc and nine other allocators.
+
+### Previous 64-entry inbox at `291e3af`
+
 [All 12 configurations, two workers](threads-all.md) · [Raw rounds](threads-all.json) · [Medians and startup](threads-all.bbench)
 
 [Results, charts and reproduction](threads.md) · [Raw samples](threads.json) · [Summary tables](threads.bbench)
 
-The new suite compares one worker, two independent workers and two workers trading batches of 256 pointers. On two workers, fibmalloc had lower paired median latency for every local trace than pinned abcmalloc. Cross-thread handoffs had higher median latency and substantially lower p99.9. The original build and a separate tuning-only build quantify the impact of the allocator changes.
+This earlier run compared one worker, two independent workers and two workers trading batches of 256 pointers. On two workers, fibmalloc had lower paired median latency for every local trace than pinned abcmalloc. Cross-thread handoffs had higher median latency and substantially lower p99.9. The original build and a separate tuning-only build quantify the impact of the allocator changes.
 
 ## Measurements on 20 December 2026
 

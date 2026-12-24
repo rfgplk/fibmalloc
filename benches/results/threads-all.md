@@ -1,5 +1,7 @@
 # Two-worker allocator comparison
 
+This is the 64-entry inbox comparison at `291e3af`. The [follow-up measurements](threads-remote.md) repeat the competition with the updated inbox.
+
 [Raw rounds and build records](threads-all.json) · [Medians, paired ratios and startup](threads-all.bbench) · [Driver](../fib_threads.cpp) · [ABC and internal controls](threads.md)
 
 Two workers pinned to separate physical cores ran seven rounds of 65,536 free-and-replace pairs per process, split equally between workers. Each round rotated allocator order and reused the same seed across builds. Local workers freed their own allocations. Swap workers traded batches of 256 pointers and freed each other's allocations. Mixed requests ranged from 1 to 512 bytes.
