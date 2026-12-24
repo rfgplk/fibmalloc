@@ -7,15 +7,20 @@ from collections import defaultdict
 from prepare import ROOT
 
 
+def format_cell(value):
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return f"{value:.2g}" if 0 < abs(value) < 0.1 else f"{value:.2f}"
+    return str(value)
+
+
 def table(section, columns, rows, stream):
     headings = ("op", "impl", "N", *columns)
     widths = [24, 18, 10, *[max(12, len(key) + 2) for key in columns]]
     formatted = []
     for row in rows:
-        cells = [
-            ("-" if x is None else f"{x:.2f}" if isinstance(x, float) else str(x))
-            for x in row
-        ]
+        cells = [format_cell(x) for x in row]
         for i, cell in enumerate(cells):
             widths[i] = max(widths[i], len(cell) + 2)
         formatted.append(cells)

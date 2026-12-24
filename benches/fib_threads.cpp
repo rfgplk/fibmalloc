@@ -20,6 +20,9 @@ static_assert(abc::__default_multithread_safe);
 #endif
 #endif
 
+// The hosted Linux syscall macros must follow micron's syscall declarations.
+#include "hardware_counters.hpp"
+
 namespace
 {
 using namespace abcmalloc_bench;
@@ -56,11 +59,12 @@ stop_worker()
 namespace runtime = micron;
 #endif
 
-constexpr unsigned batch = 256;
+constexpr unsigned max_batch = 256;
 
 struct alignas(64) lane {
-  void *items[batch]{};
+  void *items[max_batch]{};
   histogram latency{};
+  counters pmu{};
   tick_count boot{}, cold{}, start{}, finish{}, cpu{};
   long boot_faults{}, cold_faults{}, faults{}, switches{};
 };
@@ -142,7 +146,13 @@ main(int argc, char **argv, char **)
   if ( !exchange && workers > 1 && runtime::strncmp(trace, workers == 8 ? "many-" : "dual-", 5) ) return 2;
 #endif
   const char *size = trace + 5;
-  const unsigned fixed = !runtime::strcmp(size, "32") ? 32 : !runtime::strcmp(size, "4k") ? 4096 : 0;
+  const unsigned fixed = !runtime::strcmp(size, "32")     ? 32
+                         : !runtime::strcmp(size, "4k")   ? 4096
+                         : !runtime::strcmp(size, "64k")  ? 65536
+                         : !runtime::strcmp(size, "65m")  ? 65'000'000
+                         : !runtime::strcmp(size, "128m") ? 128'000'000
+                                                          : 0;
+  const unsigned batch = fixed > (1u << 20) ? 1 : max_batch;
   const unsigned total = number(argv[2]);
   if ( (!fixed && runtime::strcmp(size, "mixed")) || !total || total % workers ) return 2;
   const unsigned seed = number(argv[3]);
@@ -166,6 +176,7 @@ main(int argc, char **argv, char **)
   auto worker = [&](unsigned id) {
     if ( !pin_cpu(cpus[id]) ) stop_worker();
     auto &local = lanes[id];
+    hardware_counters pmu;
     unsigned state = seed + id * 0x9e3779b9u;
     auto request = [&] {
       if ( fixed ) return fixed;
@@ -186,7 +197,7 @@ main(int argc, char **argv, char **)
     read_usage(boot);
     sync.arrive_and_wait();
     const auto fill = monotonic_ns();
-    for ( auto &p : local.items ) p = obtain(request());
+    for ( unsigned i = 0; i < batch; ++i ) local.items[i] = obtain(request());
     local.cold = monotonic_ns() - fill;
     read_usage(cold);
     local.boot_faults = boot.ru_minflt - before.ru_minflt;
@@ -217,19 +228,21 @@ main(int argc, char **argv, char **)
 #endif
     };
     sync.arrive_and_wait();
-    run(8192, false);
+    run(batch == 1 ? 32 : 8192, false);
     read_usage(start);
     sync.arrive_and_wait();
     const auto cpu = cpu_ns();
+    pmu.start();
     local.start = monotonic_ns();
     run(total / workers, true);
     local.finish = monotonic_ns();
+    local.pmu = pmu.stop();
     local.cpu = cpu_ns() - cpu;
     read_usage(end);
     local.faults = end.ru_minflt - start.ru_minflt;
     local.switches = end.ru_nivcsw - start.ru_nivcsw;
     sync.arrive_and_wait();
-    for ( auto p : lanes[bank].items ) release(p);
+    for ( unsigned i = 0; i < batch; ++i ) release(lanes[bank].items[i]);
     sync.arrive_and_wait();
 #ifndef FIBMALLOC_BENCH_EXTERNAL_C
     while ( abc::__tls_arena->__remote_drain() ) {
@@ -265,19 +278,51 @@ main(int argc, char **argv, char **)
     a.cold = runtime::max(a.cold, b.cold);
     a.cold_faults += b.cold_faults;
   }
+  // Scale each event on its own worker. One missing event invalidates the process total.
+  tick_count cycles = 0, instructions = 0, coverage = 1'000'000;
+  bool have_instructions = true;
+  for ( unsigned i = 0; i < workers; ++i ) {
+    const auto &c = lanes[i].pmu;
+    if ( !c.cycles || !c.running_ns || c.running_ns > c.enabled_ns ) {
+      cycles = instructions = coverage = 0;
+      break;
+    }
+    const double scale = double(c.enabled_ns) / c.running_ns;
+    coverage = runtime::min(coverage, tick_count(1'000'000 / scale));
+    cycles += tick_count(c.cycles * scale + 0.5);
+    instructions += tick_count(c.instructions * scale + 0.5);
+    have_instructions &= c.instructions != 0;
+  }
+  if ( !have_instructions ) instructions = 0;
   const auto elapsed = a.finish - a.start;
 #if __STDC_HOSTED__
   std::printf("{\"n\":%llu,\"workers\":%u,\"p50\":%llu,\"p99\":%llu,\"p999\":%llu,\"max\":%llu,\"ns\":%.3f,\"cpu_ns\":%.3f,"
               "\"peak_kib\":%u,\"retained_kib\":%u,\"minflt\":%ld,\"involuntary\":%ld,\"boot_ns\":%llu,\"boot_minflt\":%ld,"
-              "\"cold_ns\":%llu,\"cold_minflt\":%ld}\n",
+              "\"cold_ns\":%llu,\"cold_minflt\":%ld,\"cycles\":%llu,\"instructions\":%llu,\"coverage_ppm\":%llu}\n",
               h.count, workers, h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, double(elapsed) / total,
               double(a.cpu) / total, status_kib("VmHWM:"), status_kib("VmRSS:"), a.faults, a.switches, a.boot, a.boot_faults, a.cold,
-              a.cold_faults);
+              a.cold_faults, cycles, instructions, coverage);
 #else
   const auto rss = resident_kib();
-  const u64 results[]{ h.count, workers,           h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, elapsed,
-                       a.cpu,   rss.peak,          rss.retained,      u64(a.faults),     u64(a.switches),   a.boot,    u64(a.boot_faults),
-                       a.cold,  u64(a.cold_faults) };
+  const u64 results[]{ h.count,
+                       workers,
+                       h.percentile(500),
+                       h.percentile(990),
+                       h.percentile(999),
+                       h.maximum,
+                       elapsed,
+                       a.cpu,
+                       rss.peak,
+                       rss.retained,
+                       u64(a.faults),
+                       u64(a.switches),
+                       a.boot,
+                       u64(a.boot_faults),
+                       a.cold,
+                       u64(a.cold_faults),
+                       cycles,
+                       instructions,
+                       coverage };
   if ( micron::syscall(SYS_write, 1, results, sizeof(results)) != sizeof(results) ) return 5;
 #endif
   return h.count == total ? 0 : 4;

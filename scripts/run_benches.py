@@ -15,6 +15,7 @@ from bench import (
     EIGHT_TRACES,
     LOGS,
     THREAD_TRACES,
+    large_trace,
     TRACES,
     Suite,
     cpus,
@@ -108,7 +109,9 @@ def options(parser):
         "--blocks", type=int, help="allocation blocks (default one per profile)"
     )
     parser.add_argument(
-        "--large-samples", type=int, default=100000, help="sample cap from 256 KiB"
+        "--large-samples",
+        type=int,
+        help="cap large allocations (4096 for 65 MB and 128 MB pairs, 100000 for allocation traces)",
     )
     parser.add_argument(
         "--budget-mib", type=int, help="allocation burst budget (1..64, default 32)"
@@ -194,12 +197,14 @@ def main(description, comparison, peers):
         parser.error("allocation profiles require the x86-64 timestamp counter")
     if args.quick:
         args.case = args.case or ["32", "4096"]
+    args.large_pair_samples = 4096 if args.large_samples is None else args.large_samples
     for key, regular, quick in (
         ("samples", 1000000, 2000),
         ("pairs", 7, 1),
         ("repeats", 33, 1),
         ("blocks", None, 1),
         ("budget_mib", 32, 1),
+        ("large_samples", 100000, 100000),
     ):
         if getattr(args, key) is None:
             setattr(args, key, quick if args.quick else regular)
@@ -243,14 +248,17 @@ def main(description, comparison, peers):
     if args.thread_trace:
         chosen_traces = list(dict.fromkeys(args.thread_trace))
         if "single" in names and not set(chosen_traces).issubset(solo_traces):
-            parser.error("single accepts only solo-32, solo-mixed and solo-4k")
+            parser.error("single accepts only " + ", ".join(solo_traces))
         if "threads" in names and not set(chosen_traces).issubset(worker_traces):
             parser.error("incompatible thread trace for this worker count, see --list")
         worker_traces = solo_traces = chosen_traces
     if "threads" in names:
         count = args.workers or 2
         args.worker_cpus = worker_cpus(args.cpu, args.other_cpu, count)
-        if len(set(args.worker_cpus)) != count or args.samples % count:
+        large = any(map(large_trace, worker_traces))
+        if len(set(args.worker_cpus)) != count or args.samples % count or (
+            large and min(args.samples, args.large_pair_samples) % count
+        ):
             parser.error(
                 f"threads requires {count} distinct CPUs and samples divisible by {count}"
             )

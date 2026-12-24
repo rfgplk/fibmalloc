@@ -2,11 +2,14 @@
 // See LICENSE for details.
 #pragma once
 
-#include <cerrno>
 #include <linux/perf_event.h>
-#include <sys/ioctl.h>
+#if __STDC_HOSTED__
+#include <cerrno>
 #include <sys/syscall.h>
 #include <unistd.h>
+#else
+#include <micron/syscall.hpp>
+#endif
 
 namespace abcmalloc_bench
 {
@@ -21,6 +24,18 @@ class hardware_counters
   int fd = -1;
   int instructions = -1;
 
+  template<class... Args>
+  static long
+  call(long nr, Args... args)
+  {
+#if __STDC_HOSTED__
+    const auto rc = ::syscall(nr, args...);
+    return rc < 0 ? -errno : rc;
+#else
+    return micron::syscall(nr, args...);
+#endif
+  }
+
 public:
   int error{};
 
@@ -32,9 +47,9 @@ public:
     attr.config = PERF_COUNT_HW_CPU_CYCLES;
     attr.disabled = attr.exclude_kernel = attr.exclude_hv = 1;
     attr.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
-    fd = static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
+    fd = static_cast<int>(call(SYS_perf_event_open, &attr, 0, -1, -1, PERF_FLAG_FD_CLOEXEC));
     if ( fd < 0 ) {
-      error = errno;
+      error = -fd;
       return;
     }
 
@@ -42,19 +57,19 @@ public:
     attr.config = PERF_COUNT_HW_INSTRUCTIONS;
     attr.disabled = 0;
     attr.read_format = 0;
-    instructions = static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, fd, PERF_FLAG_FD_CLOEXEC));
+    instructions = static_cast<int>(call(SYS_perf_event_open, &attr, 0, -1, fd, PERF_FLAG_FD_CLOEXEC));
   }
 
   ~hardware_counters()
   {
-    if ( instructions >= 0 ) close(instructions);
-    if ( fd >= 0 ) close(fd);
+    if ( instructions >= 0 ) call(SYS_close, instructions);
+    if ( fd >= 0 ) call(SYS_close, fd);
   }
 
   void
   start()
   {
-    if ( fd >= 0 && ioctl(fd, PERF_EVENT_IOC_ENABLE, PERF_IOC_FLAG_GROUP) ) error = errno;
+    if ( fd >= 0 ) error = -call(SYS_ioctl, fd, PERF_EVENT_IOC_ENABLE, PERF_IOC_FLAG_GROUP);
   }
 
   counters
@@ -63,12 +78,14 @@ public:
     counters counts{};
     if ( fd >= 0 && !error ) {
       counter leader[3]{};
-      if ( ioctl(fd, PERF_EVENT_IOC_DISABLE, PERF_IOC_FLAG_GROUP) || read(fd, leader, sizeof(leader)) != sizeof(leader) ) {
-        error = errno ? errno : EIO;
+      const auto rc = call(SYS_ioctl, fd, PERF_EVENT_IOC_DISABLE, PERF_IOC_FLAG_GROUP);
+      if ( rc || call(SYS_read, fd, leader, sizeof(leader)) != sizeof(leader) ) {
+        error = rc ? -rc : 1;
         return {};
       }
       counts = { leader[0], leader[1], leader[2] };
-      if ( instructions >= 0 && read(instructions, &counts.instructions, sizeof(counter)) != sizeof(counter) ) counts.instructions = 0;
+      if ( instructions >= 0 && call(SYS_read, instructions, &counts.instructions, sizeof(counter)) != sizeof(counter) )
+        counts.instructions = 0;
     }
     return counts;
   }

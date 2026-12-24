@@ -28,15 +28,21 @@ from prepare import (
     static_linkage,
 )
 
+LARGE_SIZES = {"65m": "65 MB", "128m": "128 MB"}
+THREAD_SIZES = {
+    "32": "32 B",
+    "mixed": "Mixed",
+    "4k": "4 KiB",
+    "64k": "64 KiB",
+    **LARGE_SIZES,
+}
 THREAD_TRACES = [
     f"{mode}-{size}"
-    for size in ("32", "mixed", "4k")
+    for size in THREAD_SIZES
     for mode in ("solo", "dual", "swap")
 ]
 
-EIGHT_TRACES = [
-    f"{mode}-{size}" for size in ("32", "mixed", "4k") for mode in ("many", "swap")
-]
+EIGHT_TRACES = [f"{mode}-{size}" for size in THREAD_SIZES for mode in ("many", "swap")]
 
 TRACES = [
     "tiny16",
@@ -161,7 +167,7 @@ def summarize(rows, a):
             }
         stats["passes"] = (
             a.pairs >= 7
-            and a.samples >= 1000000
+            and all(row["n"] >= 1000000 for pair in pairs for row in pair)
             and stats["p50"]["upper95"] < 1
             and stats["p999"]["upper95"] < 1
             and stats["ns"]["upper95"] < 1
@@ -443,6 +449,8 @@ class Suite:
             "cold_ns",
             "cold_minflt",
         ]
+        if len(result) == (len(fields) + 3) * 8:
+            fields += ["cycles", "instructions", "coverage_ppm"]
         counters = struct.Struct(f"<{len(fields)}Q")
         if len(result) != counters.size:
             raise ValueError(f"{exe} returned an invalid freestanding counter record")
@@ -473,6 +481,10 @@ def rotate(order, index):
     return order[offset:] + order[:offset]
 
 
+def large_trace(trace):
+    return trace.rpartition("-")[2] in LARGE_SIZES
+
+
 def paired_ratios(pairs, threaded):
     """Divide within each matched round before taking the median."""
     fields = {
@@ -483,6 +495,8 @@ def paired_ratios(pairs, threaded):
     }
     if threaded:
         fields["CPU ns/op"] = "cpu_ns"
+        if all(r.get("cycles") for pair in pairs for r in pair):
+            fields["core cycles/op"] = "cycles"
     return {
         label: median(fib[key] / peer[key] for fib, peer in pairs)
         for label, key in fields.items()
@@ -516,6 +530,11 @@ def workloads(suite, traces, group="workloads"):
         if threaded:
             print(f"Thread round {pair + 1}/{args.pairs}", file=sys.stderr, flush=True)
         for index, trace in enumerate(traces):
+            count = (
+                min(args.samples, args.large_pair_samples)
+                if large_trace(trace)
+                else args.samples
+            )
             order = rotate(profiles, pair + index)
             row = {
                 "trace": trace,
@@ -529,12 +548,12 @@ def workloads(suite, traces, group="workloads"):
                     suite.run(
                         driver,
                         trace,
-                        args.samples,
+                        count,
                         row["seed"],
                         *pins,
                     )
                 )
-                if result["n"] != args.samples or result["ns"] <= 0:
+                if result["n"] != count or result["ns"] <= 0:
                     raise ValueError(
                         f"{profile}: invalid sample count or time for {trace}"
                     )
@@ -560,6 +579,15 @@ def workloads(suite, traces, group="workloads"):
             def mid(key, samples=samples):
                 return median(sample[key] for sample in samples)
 
+            events = {}
+            if threaded:
+                for field, column in (
+                    ("cycles", "core cycles/op"),
+                    ("instructions", "instructions/op"),
+                ):
+                    if all(sample.get(field) for sample in samples):
+                        events[column] = mid(field) / samples[0]["n"]
+
             yield suite.record(
                 group,
                 "worker pairs, percentiles in ticks unless marked ns"
@@ -567,7 +595,7 @@ def workloads(suite, traces, group="workloads"):
                 else "warm workloads, median per process, latency in ticks",
                 trace,
                 profile,
-                args.samples,
+                samples[0]["n"],
                 {
                     "p50": mid("p50"),
                     "p99": mid("p99"),
@@ -581,6 +609,7 @@ def workloads(suite, traces, group="workloads"):
                         else {}
                     ),
                     "ns/op": mid("ns"),
+                    **events,
                     **(
                         {"CPU ns/op": mid("cpu_ns"), "M pairs/s": 1000 / mid("ns")}
                         if threaded
@@ -618,10 +647,10 @@ def workloads(suite, traces, group="workloads"):
             if threaded:
                 yield suite.record(
                     group,
-                    "slowest worker boot and cold fill (256 grants each), summed faults",
+                    "slowest worker boot and cold fill (N grants each), summed faults",
                     trace,
                     profile,
-                    256,
+                    1 if large_trace(trace) else 256,
                     {
                         "boot us": mid("boot_ns") / 1000,
                         "boot faults": mid("boot_minflt"),
