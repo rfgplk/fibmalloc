@@ -3,17 +3,17 @@
 
 import argparse
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tarfile
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "fibmalloc"
 DEFAULT = ROOT / ".build/standalone"
-MICRON = "b0a8e79867e2974f406c44ce04318a7e9d2af65b"
+MICRON = "4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121"
 MICRON_URL = "https://github.com/rfgplk/micron.cpp.git"
 
 
@@ -21,7 +21,7 @@ def export(repo, url, revision, dest, paths):
     # use a local object if available without checking out a different branch
     with tempfile.TemporaryDirectory() as tmp:
         if not (repo / ".git").exists() or subprocess.run(
-            ["git", "-C", repo, "cat-file", "-e", revision], stderr=subprocess.DEVNULL
+            ["git", "-C", repo, "cat-file", "-e", revision], stderr=subprocess.DEVNULL, check=False
         ).returncode:
             repo = Path(tmp)
             subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
@@ -40,14 +40,15 @@ def export(repo, url, revision, dest, paths):
 
 def headers(stage, micron):
     include = stage / "include"
-    paths = ["src", "external/x86", "external/arm"]
     if micron is None:
         export(
-            ROOT.parent / "micron", MICRON_URL, MICRON, include, [*paths, "LICENSE_1_0.txt"]
+            ROOT.parent / "micron", MICRON_URL, MICRON, include, ["src", "LICENSE_1_0.txt"]
         )
     else:
-        for path in paths:
-            shutil.copytree(micron / path, include / path)
+        shutil.copytree(micron / "src", include / "src")
+        for path in ("external/x86", "external/arm"):
+            if (micron / path).is_dir():
+                shutil.copytree(micron / path, include / path)
         shutil.copyfile(micron / "LICENSE_1_0.txt", include / "LICENSE_1_0.txt")
     (include / "LICENSE_1_0.txt").rename(stage / "LICENSE_1_0.txt")
     shutil.copyfile(ROOT / "LICENSE", stage / "LICENSE")

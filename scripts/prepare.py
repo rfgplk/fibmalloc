@@ -78,7 +78,7 @@ def prepare(name):
         MICRON_URL,
         MICRON,
         BUILD / "micron",
-        ["src", "tests", "start", "external/x86", "external/arm"],
+        ["src", "tests", "start", "duckfiles"],
     )
     base = BUILD / name
     marker = base / ".revision"
@@ -89,8 +89,9 @@ def prepare(name):
         (base / "micron").symlink_to("src")
         (base / "tests").symlink_to(BUILD / "micron/tests")
         (base / "start").symlink_to(BUILD / "micron/start")
-    if not (base / "external").exists():
-        (base / "external").symlink_to(BUILD / "micron/external")
+    # The test manifests point back to the top-level duckfiles directory.
+    if not (base / "duckfiles").exists():
+        (base / "duckfiles").symlink_to(BUILD / "micron/duckfiles")
     directory = base / "src/memory/allocation/abcmalloc"
     if not directory.is_symlink():
         shutil.rmtree(directory)
@@ -98,7 +99,9 @@ def prepare(name):
     # keep relative includes in the tests inside this tree
     if (base / "tests").is_symlink():
         (base / "tests").unlink()
-        shutil.copytree(BUILD / "micron/tests", base / "tests", copy_function=os.link)
+        shutil.copytree(
+            BUILD / "micron/tests", base / "tests", symlinks=True, copy_function=os.link
+        )
     marker.write_text(MICRON)
     return base
 
