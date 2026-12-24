@@ -1,6 +1,8 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
 #include "../../src/cmalloc.hpp"
+#include <atomic>
+#include <barrier>
 #include <cstdio>
 #include <cstdlib>
 #include <sys/resource.h>
@@ -23,6 +25,52 @@ faults()
 }
 
 byte *small[1536];
+
+void
+concurrent_releases(abc::__arena &owner)
+{
+  constexpr unsigned producers = 4, count = 2048;
+  byte *items[producers * count];
+  for ( unsigned i = 0; i < producers * count; ++i ) {
+    items[i] = abc::alloc(i % 17 ? 96 : 4096);
+    require(items[i]);
+    items[i][0] = byte(i);
+  }
+  std::barrier start(producers + 1);
+  std::atomic<unsigned> done{};
+  std::thread workers[producers];
+  for ( unsigned id = 0; id < producers; ++id ) {
+    workers[id] = std::thread([&, id] {
+      require(!abc::__tls_arena);
+      start.arrive_and_wait();
+      for ( unsigned i = id; i < producers * count; i += producers ) {
+        require(items[i][0] == byte(i));
+        if ( i % 127 == 0 )
+          abc::retire(items[i]);
+        else if ( i % 5 == 0 )
+          abc::free(items[i]);
+        else if ( i % 3 )
+          abc::dealloc(items[i]);
+        else
+          abc::dealloc(items[i], i % 17 ? 96 : 4096);
+      }
+      require(!abc::__tls_arena);
+      done.fetch_add(1, std::memory_order_release);
+    });
+  }
+  start.arrive_and_wait();
+  unsigned drained = 0;
+  while ( done.load(std::memory_order_acquire) != producers ) {
+    if ( unsigned n = owner.__remote_drain() )
+      drained += n;
+    else
+      std::this_thread::yield();
+  }
+  for ( auto &worker : workers ) worker.join();
+  while ( unsigned n = owner.__remote_drain() ) drained += n;
+  require(drained == producers * count);
+  for ( auto *p : items ) require(!abc::is_present(p));
+}
 }      // namespace
 
 int
@@ -59,6 +107,7 @@ main()
   }
   require(drained == 1536);
   for ( auto p : small ) require(!abc::is_present(p));
+  concurrent_releases(*owner);
   auto *p = abc::alloc(97);
   p[96] = 91;
   const auto failed = abc::resize_chunk({ p, 97 }, ~usize{}, 97);

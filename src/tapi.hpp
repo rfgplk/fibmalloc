@@ -228,6 +228,17 @@ __current_arena(void) noexcept
   return a;
 }
 
+// NOTE: micron frees the thread arguments after the exit hook has returned the slot
+[[gnu::always_inline]] static inline __arena *
+__free_arena(void) noexcept
+{
+  if constexpr ( !__default_multithread_safe ) return __current_arena();
+  auto *a = __tls_arena;
+  if ( a ) [[likely]]
+    a->__poll_remote();
+  return a;
+}
+
 [[gnu::always_inline]] static inline micron::__chunk<byte>
 __worker_alloc(usize size) noexcept
 {
@@ -248,7 +259,9 @@ __route_dealloc_slow(__arena *me, byte *p, usize sz) noexcept
   if constexpr ( !__default_multithread_safe ) return false;
   // spill into the run bitmap if the owner ring is full
   ABC_DOCTOR(if ( !doctor::admit_remote(p, sz, false) ) return false;)
-  return owner->__remote_push(p, sz, range);
+  if ( !owner->__remote_push(p, sz, range) ) return false;
+  if ( me ) me->__posted_remote();
+  return true;
 }
 
 [[gnu::noinline]] static inline bool
@@ -261,7 +274,7 @@ __route_dealloc_hint(__arena *me, byte *p, usize sz) noexcept
 [[gnu::always_inline]] static inline bool
 __route_dealloc(byte *p, usize sz) noexcept
 {
-  __arena *me = __current_arena();
+  __arena *me = __free_arena();
   if ( !me ) [[unlikely]]
     return __route_dealloc_slow(nullptr, p, sz);
   __fib_gate::owner access{ me->__gate };
@@ -273,7 +286,7 @@ __route_dealloc(byte *p, usize sz) noexcept
 [[gnu::always_inline]] static inline bool
 __route_retire(byte *p) noexcept
 {
-  __arena *me = __current_arena();
+  __arena *me = __free_arena();
   if constexpr ( !__default_multithread_safe ) return me && me->ts_pop(p);
   __arena *owner = __owner_of(p);
   if ( !owner ) return false;

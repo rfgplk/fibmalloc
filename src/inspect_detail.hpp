@@ -80,7 +80,7 @@ struct __fib_detail_builder {
       d.run_requested = __builtin_offsetof(__fib_run, lengths);
     }
     if constexpr ( __default_multithread_safe ) {
-      using queue = __mpsc_free_queue<__fib_inbox_size>;
+      using queue = decltype(__arena::inbox);
       using cell = queue::__cell;
       d.features |= inspection::pending;
       d.remote_cells = __builtin_offsetof(__arena, inbox.__cells);

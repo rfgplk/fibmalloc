@@ -62,8 +62,15 @@ inline constexpr usize __fib_guard = FIBMALLOC_GUARD_PAGES ? __system_pagesize :
 #ifndef FIBMALLOC_RUN_HINT_COUNT
 #define FIBMALLOC_RUN_HINT_COUNT 256u
 #endif
+// NOTE: keep the full record for sized scrubbing, diagnostics and the inspection descriptor
+#if defined(ABCMALLOC_DOCTOR_HELP) || defined(MICRON_ABC_INSPECT_DETAILS)
+inline constexpr bool __fib_pointer_inbox = false;
+#else
+inline constexpr bool __fib_pointer_inbox = sizeof(usize) == sizeof(u64) && __default_multithread_safe && !__default_zero_on_free
+                                            && !__default_poison_on_free && !__default_full_on_free;
+#endif
 #ifndef FIBMALLOC_INBOX_SIZE
-#define FIBMALLOC_INBOX_SIZE 64u
+#define FIBMALLOC_INBOX_SIZE (::abc::__fib_pointer_inbox ? 512u : 64u)
 #endif
 static_assert(FIBMALLOC_INBOX_SIZE >= 2 && !(FIBMALLOC_INBOX_SIZE & (FIBMALLOC_INBOX_SIZE - 1)),
               "FIBMALLOC_INBOX_SIZE must be a power of two of at least two entries");

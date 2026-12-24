@@ -671,7 +671,7 @@ free(void *ptr)
     dealloc(raw ? raw : p);
     return;
   }
-  auto *me = __current_arena();
+  auto *me = __free_arena();
   if ( !me ) [[unlikely]] {
     auto *raw = __aligned_base_of(p);
     __route_dealloc_slow(nullptr, raw ? raw : p, 0);

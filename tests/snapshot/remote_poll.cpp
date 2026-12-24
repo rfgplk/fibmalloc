@@ -26,6 +26,24 @@ poll(abc::__arena &owner, unsigned count, unsigned expected)
   }
   return drained == count - expected;
 }
+
+bool
+backlog(unsigned posts)
+{
+  abc::__arena owner;
+  byte *items[32];
+  for ( auto &p : items ) {
+    p = owner.push(4096).ptr;
+    if ( !p || !owner.__remote_push(p, 0) ) return false;
+  }
+  owner.__poll_remote();
+  for ( unsigned i = 0; i < posts; ++i ) owner.__posted_remote();
+  for ( unsigned i = 1; i < 4 + micron::min(posts, 4u); ++i ) owner.__poll_remote();
+  auto *next = reinterpret_cast<addr_t *>(items[4]);
+  if ( !owner.present(next) ) return false;
+  owner.__poll_remote();
+  return !owner.present(next) && owner.__remote_drain() == 24;
+}
 }      // namespace
 
 int
@@ -36,4 +54,6 @@ main()
   if ( abc::__fib_inbox_size >= 12 && !poll(owner, 12, 2) ) return 2;
   if ( !poll(owner, abc::__fib_inbox_size + 1, 2) ) return 3;
   if ( !poll(owner, abc::__fib_inbox_size + 8, 4) ) return 4;
+  if constexpr ( abc::__fib_pointer_inbox && abc::__fib_inbox_size >= 32 )
+    if ( !backlog(0) || !backlog(2) || !backlog(8) ) return 5;
 }

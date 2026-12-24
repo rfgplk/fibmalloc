@@ -19,7 +19,7 @@
 // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-// use the same cell tags as the vyukov queue in micron
+// sized records use the same cell tags as the vyukov queue in micron
 // WARNING: pulling in the queue itself would recurse into the allocator
 
 #pragma once
@@ -29,6 +29,7 @@
 #include <micron/bits/__backoff.hpp>
 #include <micron/bits/__pause.hpp>
 #include <micron/memory/cache.hpp>
+#include <micron/type_traits.hpp>
 #include <micron/types.hpp>
 
 namespace abc
@@ -39,7 +40,7 @@ struct __mpsc_free_payload {
   usize size;
 };
 
-template<usize N>
+template<usize N, bool PointersOnly = false>
   requires(N >= 2 and (N & (N - 1)) == 0)
 class __mpsc_free_queue
 {
@@ -51,11 +52,12 @@ class __mpsc_free_queue
   static constexpr usize __capacity = N;
   static constexpr usize __mask = N - 1;
 
-  struct alignas(__cache_line) __cell {
+  struct alignas(__cache_line) __sized_cell {
     micron::atomic_token<usize> seq;
     __mpsc_free_payload payload;
   };
 
+  using __cell = micron::conditional_t<PointersOnly, micron::atomic_token<byte *>, __sized_cell>;
   alignas(__cache_line) __cell __cells[__capacity];
   // a stalled producer must lose the compare exchange even after a full turn of the cell tag
   alignas(__cache_line) micron::atomic_token<u64> __tail;
@@ -64,9 +66,8 @@ class __mpsc_free_queue
 public:
   __mpsc_free_queue() noexcept : __tail(0), __head(0)
   {
-    for ( usize i = 0; i < __capacity; ++i ) {
-      __cells[i].seq.store(i, micron::memory_order_relaxed);
-    }
+    if constexpr ( !PointersOnly )
+      for ( usize i = 0; i < __capacity; ++i ) __cells[i].seq.store(i, micron::memory_order_relaxed);
   }
 
   __mpsc_free_queue(const __mpsc_free_queue &) = delete;
@@ -85,7 +86,10 @@ public:
   {
     // only the consumer moves head and pop acquires the payload
     const usize pos = micron::atom::load(&__head, micron::atomic_relaxed) + distance;
-    return __cells[pos & __mask].seq.get(micron::memory_order_relaxed) == pos + 1u;
+    if constexpr ( PointersOnly )
+      return distance < __capacity && __cells[pos & __mask].get(micron::memory_order_relaxed);
+    else
+      return __cells[pos & __mask].seq.get(micron::memory_order_relaxed) == pos + 1u;
   }
 
   [[gnu::always_inline]] inline bool
@@ -97,22 +101,36 @@ public:
   [[gnu::always_inline]] inline bool
   push(byte *p, usize sz) noexcept
   {
+    if constexpr ( PointersOnly ) {
+      // retirement needs the spill bitmap even when there is room in the ring
+      if ( !p || sz == ~usize{} ) return false;
+    }
     auto tail = __tail.get(micron::memory_order_relaxed);
     unsigned backoff = 1u;
     for ( ;; ) {
       __cell &c = __cells[tail & __mask];
-      const usize seq = c.seq.get(micron::memory_order_acquire);
-      // compare at the tag width so a full ring stays full across wraparound
-      const usize diff = seq - usize(tail);
-      if ( diff == 0 ) {
+      if constexpr ( PointersOnly ) {
+        // WARNING: a null cell may already be reserved by a delayed producer
+        // only the consumer's release of head makes the cell reusable
+        if ( tail - micron::atom::load(&__head, micron::atomic_acquire) >= __capacity ) return false;
         if ( __tail.compare_exchange_weak(tail, tail + 1u, micron::memory_order_relaxed, micron::memory_order_relaxed) ) {
-          c.payload.ptr = p;
-          c.payload.size = sz;
-          c.seq.store(tail + 1u, micron::memory_order_release);
+          c.store(p, micron::memory_order_release);
           return true;
         }
-      } else if ( diff > (~usize{} >> 1) ) [[unlikely]] {
-        return false;
+      } else {
+        const usize seq = c.seq.get(micron::memory_order_acquire);
+        // compare at the tag width so a full ring stays full across wraparound
+        const usize diff = seq - usize(tail);
+        if ( diff == 0 ) {
+          if ( __tail.compare_exchange_weak(tail, tail + 1u, micron::memory_order_relaxed, micron::memory_order_relaxed) ) {
+            c.payload.ptr = p;
+            c.payload.size = sz;
+            c.seq.store(tail + 1u, micron::memory_order_release);
+            return true;
+          }
+        } else if ( diff > (~usize{} >> 1) ) [[unlikely]] {
+          return false;
+        }
       }
       backoff = micron::__spin_backoff(backoff);
       tail = __tail.get(micron::memory_order_relaxed);
@@ -124,11 +142,19 @@ public:
   {
     const usize head = micron::atom::load(&__head, micron::atomic_relaxed);
     __cell &c = __cells[head & __mask];
-    const usize seq = c.seq.get(micron::memory_order_acquire);
-    if ( seq != head + 1u ) return false;
-    out = c.payload;
-    c.seq.store(head + __capacity, micron::memory_order_release);
-    micron::atom::store(&__head, head + 1u, micron::atomic_relaxed);
+    if constexpr ( PointersOnly ) {
+      auto *ptr = c.get(micron::memory_order_acquire);
+      if ( !ptr ) return false;
+      out = { ptr, 0 };
+      c.store(nullptr, micron::memory_order_relaxed);
+      micron::atom::store(&__head, head + 1u, micron::atomic_release);
+    } else {
+      const usize seq = c.seq.get(micron::memory_order_acquire);
+      if ( seq != head + 1u ) return false;
+      out = c.payload;
+      c.seq.store(head + __capacity, micron::memory_order_release);
+      micron::atom::store(&__head, head + 1u, micron::atomic_relaxed);
+    }
     return true;
   }
 

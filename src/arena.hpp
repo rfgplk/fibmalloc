@@ -28,7 +28,7 @@ public:
 private:
   using chunk = micron::__chunk<byte>;
   static constexpr unsigned idle_poll_interval = 8;
-  unsigned remote_polls{ 1 };
+  u8 remote_polls{ 1 }, remote_delay{};
 
   struct last_slot {
     byte *ptr{};
@@ -112,7 +112,7 @@ private:
         && !__default_persistent_mode && !__default_launder && !__default_redzone && !__default_zero_on_alloc && !__default_zero_on_free
         && !__default_poison_on_free && !__default_full_on_free && !__default_sanitize && !__default_oom_enable;
   static constexpr usize window_limit = initial_windows + 8 + (hot_enabled ? retain_budget / (__fib_units * __fib_unit) : 0);
-  __mpsc_free_queue<__fib_inbox_size> inbox{};
+  __mpsc_free_queue<__fib_inbox_size, __fib_pointer_inbox> inbox{};
   micron::atomic_token<usize> pending{ 0 };
   micron::atomic_flag overflow_lock{};
   __fib_deferred *overflow_head{}, *overflow_tail{};
@@ -1573,19 +1573,37 @@ private:
   [[gnu::noinline]] void
   poll_inbox() noexcept
   {
+    if constexpr ( __fib_pointer_inbox ) remote_delay = 0;
     const auto spilled = pending.get(micron::memory_order_relaxed);
     if ( spilled >= 8 ) {
       // share the lock across several spills when the backlog grows
       drain_remote<4>();
       remote_polls = 2;
     } else if ( inbox.maybe_nonempty() || spilled ) {
-      drain_remote<2>();
-      remote_polls = 1;
+      if ( __fib_pointer_inbox && !spilled && inbox.ready_at(16) ) {
+        remote_delay = drain_remote<4>();
+        remote_polls = 4;
+      } else {
+        drain_remote<2>();
+        remote_polls = 1;
+      }
     } else
       remote_polls = idle_poll_interval;
   }
 
 public:
+  [[gnu::always_inline]] void
+  __posted_remote() noexcept
+  {
+    if constexpr ( __fib_pointer_inbox && hot_enabled ) {
+      // a handoff and its replacement use two lookups, an allocation alone uses one
+      if ( remote_delay ) {
+        --remote_delay;
+        ++remote_polls;
+      }
+    }
+  }
+
   [[gnu::always_inline]] void
   __poll_remote() noexcept
   {
