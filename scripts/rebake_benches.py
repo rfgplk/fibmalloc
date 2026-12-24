@@ -6,14 +6,19 @@ import io
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
 from datetime import date
+from math import floor, log10
 from pathlib import Path
 from statistics import median
+from xml.sax.saxutils import escape
 
 import bench
+import profile_bitmap
+import profile_contention
 import run_vs
 from bench_table import human
 from prepare import ABC, BUILD, MICRON, ROOT, header_digest
@@ -23,7 +28,8 @@ CHARTS = ROOT / "benches/charts"
 ROUNDS = 7
 FIRST_SEED = 902314
 SAMPLES = {1: 1_000_000, 2: 65536, 8: 65536}
-SIZES = {"32": "32 B", "mixed": "Mixed", "4k": "4 KiB"}
+LARGE_SAMPLES = 4096
+SIZES = bench.THREAD_SIZES
 NS = ("p50 ns", "p99.9 ns")
 TSC = ("p50", "p99.9")
 TIMING = ("CPU ns/op", "ns/op")
@@ -77,50 +83,86 @@ def label(profile):
 
 def capture(directory, cpu, other_cpu):
     env = {**bench.process_env(), "GLIBC_TUNABLES": "glibc.pthread.rseq=0"}
-    stamp = date.today().isoformat()
-    captures = {}
-    for name, count in WORKERS.items():
-        dest = directory / (name + ".jsonl")
-        args = ["single"] if count == 1 else ["threads", "--workers", str(count)]
-        if name == "workers-native":
-            args += ["--freestanding", "--allocator", "abc"]
-        else:
-            args.append("--include-hpc")
-            # Explicit providers make a missing dependency an error instead of silently dropping a row.
-            for peer in run_vs.PEERS:
-                args += ["--allocator", peer]
-        print(f"Measuring {name}", flush=True)
+    pins = bench.worker_cpus(cpu, other_cpu, 8)
+
+    def run(script, *args, extra_env=None):
         subprocess.run(
             [
                 ROOT / "scripts/guarded.sh",
                 "--small",
                 sys.executable,
-                ROOT / "scripts/run_vs.py",
-                *args,
-                "--cpu",
-                str(cpu),
-                "--other-cpu",
-                str(other_cpu),
-                "--pairs",
-                str(ROUNDS),
-                "--first-seed",
-                str(FIRST_SEED),
-                "--samples",
-                str(SAMPLES[count]),
-                "--json",
-                "--output",
-                dest,
+                ROOT / "scripts" / script,
+                *map(str, args),
             ],
             cwd=ROOT,
-            env=env,
+            env={**env, **(extra_env or {})},
             check=True,
         )
-        records = [json.loads(line) for line in dest.read_text().splitlines()]
+
+    def saved(path, name):
+        if not path.is_file():
+            return None
+        try:
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+        except json.JSONDecodeError:
+            return None
+        # Each profile contributes warm and cold rows. Each peer also has a paired ratio row.
+        expected = sum(
+            len(ops) * len(SIZES) * (3 * len(profiles) - 1)
+            for _, file, ops, profiles in MODES.values()
+            if file == name
+        )
+        if len(rows) != expected:
+            return None
+        first = rows[0]
+        if (
+            first["cpus"] != pins[: WORKERS[name]]
+            or first["build"]["headers"] != header_digest("fib")
+            or first["build"]["micron"] != MICRON
+            or date.fromtimestamp(path.stat().st_mtime) != date.today()
+        ):
+            raise ValueError(f"{path} has different CPUs, headers, micron pin or date")
+        print(f"Using completed {name}", flush=True)
+        return rows
+
+    captures = {}
+    for name, count in WORKERS.items():
+        dest = directory / (name + ".jsonl")
+        records = saved(dest, name)
+        if records is None:
+            args = ["single"] if count == 1 else ["threads", "--workers", count]
+            if name == "workers-native":
+                args += ["--freestanding", "--allocator", "abc"]
+            else:
+                args.append("--include-hpc")
+                # Explicit providers make a missing dependency an error instead of silently dropping a row.
+                for peer in run_vs.PEERS:
+                    args += ["--allocator", peer]
+            print(f"Measuring {name}", flush=True)
+            run(
+                "run_vs.py",
+                *args,
+                "--cpu", cpu,
+                "--other-cpu", other_cpu,
+                "--pairs", ROUNDS,
+                "--first-seed", FIRST_SEED,
+                "--samples", SAMPLES[count],
+                "--large-samples", LARGE_SAMPLES,
+                "--json", "--output", dest,
+            )
+            records = [json.loads(line) for line in dest.read_text().splitlines()]
+        stamp = date.fromtimestamp(dest.stat().st_mtime).isoformat()
         for row in records:
             if "samples" in row:
                 row["measured"] = stamp
         captures[name] = records
-    return captures
+    probe = directory / "bitmap.json"
+    if not probe.is_file():
+        run("profile_bitmap.py", "--json", probe, extra_env={"ABCMALLOC_BENCH_CPU": str(cpu)})
+    contention = directory / "contention.json"
+    if not contention.is_file():
+        run("profile_contention.py", "--cpus", *pins, "--rounds", ROUNDS, "--json", contention)
+    return captures, json.loads(probe.read_text()), json.loads(contention.read_text())
 
 
 def measurements(captures):
@@ -147,8 +189,9 @@ def measurements(captures):
             if not key:
                 continue
             metrics = row["metrics"]
+            large = key[2] in bench.LARGE_SIZES
             if "boot us" in metrics:
-                if key in cold or row["n"] != 256:
+                if key in cold or row["n"] != (1 if large else 256):
                     raise ValueError(f"Bad cold measurements for {key}")
                 cold[key] = metrics
             elif "peak RSS" in metrics:
@@ -167,7 +210,7 @@ def measurements(captures):
                 or len(set(row["cpus"])) != count
                 or row["cpus"] != cpus[:count]
                 or len(row["clock"]) != 5
-                or row["n"] != SAMPLES[count]
+                or row["n"] != (LARGE_SAMPLES if large else SAMPLES[count])
             ):
                 raise ValueError(f"Inconsistent rounds for {key}")
             for i, sample in enumerate(samples):
@@ -180,6 +223,11 @@ def measurements(captures):
                     or not 0 < sample["p50"] <= sample["p99"] <= sample["p999"]
                 ):
                     raise ValueError(f"Unmatched sample for {key}, round {i}")
+                if sample.get("cycles", 0) <= 0 or not 0 < sample.get("coverage_ppm", 0) <= 1_000_000:
+                    raise ValueError(
+                        f"Missing or incomplete user-space core cycles for {key}, round {i}. "
+                        "Check perf_event_open access and hardware counter availability."
+                    )
             if any(c["ns"] <= 0 or c["ticks"] <= 0 for c in row["clock"]):
                 raise ValueError(f"Invalid clock reading for {key}")
             scale = median(c["ns"] / c["ticks"] for c in row["clock"])
@@ -206,6 +254,10 @@ def measurements(captures):
         if missing:
             raise ValueError(f"Missing measurements for {sorted(missing)}")
         for key, samples in rounds.items():
+            if all(s.get("instructions") for s in samples):
+                instructions = median(s["instructions"] / s["n"] for s in samples)
+                if instructions != warm[key].get("instructions/op"):
+                    raise ValueError(f"Incorrect instructions per pair for {key}")
             if key[-1] != profiles[0]:
                 base = rounds[(*key[:3], profiles[0])]
                 pairs = list(zip(base, samples, strict=True))
@@ -214,6 +266,7 @@ def measurements(captures):
             for raw, column, divisor in (
                 ("ns", "ns/op", 1),
                 ("cpu_ns", "CPU ns/op", 1),
+                ("cycles", "core cycles/op", samples[0]["n"]),
                 ("peak_kib", "peak KiB", 1),
                 ("boot_ns", "boot us", 1000),
                 ("cold_ns", "cold us", 1000),
@@ -238,32 +291,33 @@ def name(profile):
     return "**fibmalloc**" if title == "fibmalloc" else title
 
 
-def comparison(values, mode, metrics=NS, *, relative=False):
+def comparison(values, mode, metrics, *, relative=False):
     _, _, ops, profiles = MODES[mode]
-    headings = ["Peer" if relative else "Allocator"]
     if relative:
         profiles = profiles[1:]
     timing = metrics == TIMING
-    fmt = ".2f" if relative else ",.1f" if timing else ",.0f"
-    suffix = "×" if relative else ""
+
+    def format_value(value):
+        if relative:
+            digits = max(2, 1 - floor(log10(value))) if value else 2
+            return f"{value:.{digits}f}×"
+        return f"{value:,.1f}" if timing else f"{value:,.0f}"
+
+    parts = []
     for op in ops:
-        for size in SIZES.values():
-            heading = (
-                size
-                if op == "solo"
-                else ("Swap " if op == "swap" else "Local ")
-                + size.replace("Mixed", "mixed")
-            )
-            headings.append(heading if timing else heading + "<br>p50 / p99.9")
-    rows = []
-    for profile in profiles:
-        cells = [name(profile)]
-        for op in ops:
+        if op != "solo":
+            parts.append("**Cross-thread frees**" if op == "swap" else "**Local frees**")
+        headings = ["Peer" if relative else "Allocator"]
+        headings.extend(size if timing else size + "<br>p50 / p99.9" for size in SIZES.values())
+        rows = []
+        for profile in profiles:
+            cells = [name(profile)]
             for size in SIZES:
                 m = values[mode, op, size, profile]
-                cells.append(" / ".join(f"{m[key]:{fmt}}{suffix}" for key in metrics))
-        rows.append(cells)
-    return table(headings, rows)
+                cells.append(" / ".join(format_value(m[key]) for key in metrics))
+            rows.append(cells)
+        parts.append(table(headings, rows))
+    return "\n\n".join(parts)
 
 
 def startup(warm, cold):
@@ -308,19 +362,51 @@ def cpu_model(captures):
     return captures["single"][0]["cpu_model"].replace("(R)", "").replace("(TM)", "")
 
 
-def bitmap_profile(first):
+def check_probe(first, probe):
     """Keep the independent hardware counter probe tied to its measured build."""
-    path = RESULTS / "bitmap.json"
-    if not path.exists():
-        return ""
-    probe = json.loads(path.read_text())
     if (
         probe["headers"] != first["build"]["headers"]
         or probe["micron"] != first["build"]["micron"]
         or probe["cpu_model"] != first["cpu_model"]
         or probe["measured"] != first["measured"]
     ):
-        return ""
+        raise ValueError("Probe and allocator comparison builds differ")
+
+
+def contention_profile(first, probe):
+    check_probe(first, probe)
+    if first["cpus"] != probe["cpus"]:
+        raise ValueError("Contention and eight-worker runs used different CPUs")
+    samples = probe["samples"]
+    if len(samples) != ROUNDS * len(profile_contention.CASES):
+        raise ValueError("Incomplete contention measurements")
+    rows = []
+    for senders, batch in profile_contention.CASES:
+        case = [r for r in samples if (r["senders"], r["batch"]) == (senders, batch)]
+        if len(case) != ROUNDS or any(
+            r["n"] != 8 * batch
+            or not 0 < r["p50"] <= r["p999"]
+            or min(r["cycles"], r["insn"], r["ns"]) <= 0
+            for r in case
+        ):
+            raise ValueError(f"Bad contention data for {senders} senders and {batch} frees")
+        rows.append([
+            str(senders),
+            f"{batch:,}",
+            *(f"{median(r[key] for r in case):,.0f}" for key in ("p50", "p999")),
+            *(f"{median(r[key] for r in case):,.1f}" for key in ("cycles", "insn", "ns")),
+        ])
+    return table(
+        ["Senders", "Objects", "p50 TSC", "p99.9 TSC", "Sender cycles/free",
+         "Instructions/free", "Elapsed ns/free"],
+        rows,
+    )
+
+
+def bitmap_profile(first, probe):
+    check_probe(first, probe)
+    if probe["rounds"] != ROUNDS or probe["cpu"] != first["cpus"][0]:
+        raise ValueError("Bitmap profile has an unexpected round count or CPU")
     labels = {
         "32B": "32 B",
         "mixed": "Mixed, 112 allocations",
@@ -330,6 +416,8 @@ def bitmap_profile(first):
     rows = []
     for key, label in labels.items():
         medians = probe["medians"][key]
+        if any(medians[flag]["cycles"] <= 0 for flag in ("0", "1")):
+            raise ValueError(f"Missing bitmap core cycles for {key}")
         rows.append([label, *(f"{medians[flag]['cycles']:.2f}" for flag in ("1", "0"))])
     return (
         f"The [hardware counters](benches/hardware_counters.hpp) measured **user-mode CPU core cycles per allocation** "
@@ -375,90 +463,162 @@ def replace(text, key, value):
     )
 
 
-def chart(warm, file):
-    """Two panels share a scale relative to the fastest measurement in each column."""
-    panels = {
-        "single": (
-            "Main thread",
-            [("locked", "solo", "Locking on"), ("unlocked", "solo", "Locking off")],
-        ),
-        "workers-2": (
-            "Two workers",
-            [("two", "dual", "Local frees"), ("two", "swap", "Cross-thread frees")],
-        ),
-        "workers-8": (
-            "Eight workers",
-            [("eight", "many", "Local frees"), ("eight", "swap", "Cross-thread frees")],
-        ),
-    }
-    title, groups = panels[file]
-    height = 94 + sum(94 + 30 * len(MODES[key][3]) for key, _, _ in groups)
+def chart(warm, mode, *, cycles=False):
+    """Render a self-contained heatmap against GitHub's dark background."""
+    title, _, ops, profiles = MODES[mode]
+    metric = "User-mode core cycles per pair" if cycles else "Latency per pair in nanoseconds"
+    n = len(SIZES)
+    x0, width, row = 211, 1160, 34
+    panel = 90 + row * len(profiles)
+    height = 88 + panel * len(ops)
     svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="984" height="{height}" viewBox="0 0 984 {height}" role="img">',
-        f"<title>{title} — latency of one free and allocation, in nanoseconds</title>",
-        "<desc>Each cell shows the median of seven runs. Colors compare values with the fastest allocator in the same column.</desc>",
-        "<style>text { font-family: DejaVu Sans, sans-serif; font-variant-numeric: tabular-nums; fill: #142b3a }</style>",
-        '<rect width="100%" height="100%" fill="#fff"/>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img">',
+        f"<title>{title} · {metric}</title>",
+        "<desc>Median of seven matched rounds. Lower is better. Each column has its own minimum, highlighted in green.</desc>",
+        "<style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'DejaVu Sans', sans-serif; font-variant-numeric: tabular-nums }</style>",
+        '<rect width="100%" height="100%" rx="12" fill="#0d1117"/>',
+        f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="12" fill="none" stroke="#30363d"/>',
     ]
 
-    def text(x, y, value, size=15, bold=False, anchor="start"):
+    def text(x, y, value, size=17, *, color="#f0f6fc", bold=False, center=False):
+        anchor = "middle" if center else "start"
         weight = 700 if bold else 400
         svg.append(
-            f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-size="{size}" font-weight="{weight}">{value}</text>'
+            f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-size="{size}" '
+            f'font-weight="{weight}" fill="{color}">{escape(value)}</text>'
         )
 
-    def box(x, y, width, height, color):
+    def box(x, y, w, h, color):
         svg.append(
-            f'<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="3" fill="{color}"/>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="{color}"/>'
         )
 
-    text(22, 35, title + "  /  Latency per pair (ns)", 23, True)
-    text(
-        22,
-        63,
-        "Lower is better. Color compares each value with the fastest in its column.",
-        14,
-    )
+    text(22, 34, title, 23, bold=True)
+    text(22, 61, metric, 16, color="#b1bac4")
     palette = [
-        (1, "#65d2be"),
-        (1.25, "#b0e8da"),
-        (1.5, "#dcf2ea"),
-        (2, "#f1f3f5"),
-        (float("inf"), "#fbe3c7"),
+        (1, "Best", "#125239"),
+        (1.25, "≤1.25×", "#16372f"),
+        (1.5, "≤1.5×", "#182d41"),
+        (2, "≤2×", "#272e39"),
+        (float("inf"), ">2×", "#462b1c"),
     ]
-    for i, caption in enumerate(("Best", "≤1.25×", "≤1.5×", "≤2×", ">2×")):
-        x = 592 + i * 75
-        box(x, 19, 71, 29, palette[i][1])
-        text(x + 35, 38, caption, 13, True, "middle")
-    y = 86
-    for mode, op, heading in groups:
-        profiles = MODES[mode][3]
-        text(22, y + 23, heading, 18, True)
-        columns = [
-            (metric, size) for metric in ("p50 ns", "p99.9 ns") for size in SIZES
-        ]
-        for j, percentile in enumerate(("p50", "p99.9")):
-            box(240 + j * 366, y, 354, 28, "#e5edf5")
-            text(417 + j * 366, y + 20, percentile, 16, True, "middle")
-        for col, (metric, size) in enumerate(columns):
-            x = 240 + 119 * col + 9 * (col // 3)
-            text(x + 58, y + 50, SIZES[size], 14, True, "middle")
-            values = [warm[mode, op, size, p][metric] for p in profiles]
-            best = min(values)
-            for i, value in enumerate(values):
-                top = y + 60 + i * 30
-                color = next(color for limit, color in palette if value <= limit * best)
-                box(x, top, 116, 27, color)
-                text(x + 58, top + 19, f"{value:,.0f}", 15, value == best, "middle")
+    text(696, 27, "Relative to the fastest in each column", 15, color="#b1bac4")
+    for i, (_, legend, fill) in enumerate(palette):
+        x = 696 + i * 89
+        box(x, 36, 84, 28, fill)
+        text(x + 42, 55, legend, 15, center=True)
+    metrics = [("core cycles/op", "Mean core cycles")] if cycles else [
+        ("p50 ns", "p50 · median"),
+        ("p99.9 ns", "p99.9 · tail"),
+    ]
+    span = (width - x0 - 17) // len(metrics)
+    step = (span - 6) // n
+    for panel_index, op in enumerate(ops):
+        y = 81 + panel_index * panel
+        heading = "Cross-thread frees" if op == "swap" else "Local frees"
+        text(22, y + 23, heading, 17, color="#79c0ff", bold=True)
+        text(22, y + 52, "Allocator", 16, color="#b1bac4")
+        for group, (key, caption) in enumerate(metrics):
+            start = x0 + group * span
+            box(start, y, step * n - 4, 30, "#21262d")
+            text(start + (step * n - 4) // 2, y + 21, caption, 17, bold=True, center=True)
+            for column, (size, label_text) in enumerate(SIZES.items()):
+                x = start + step * column
+                center = x + (step - 4) // 2
+                text(center, y + 52, label_text, 16, color="#c9d1d9", center=True)
+                values = [warm[mode, op, size, p][key] for p in profiles]
+                best = min(values)
+                for i, value in enumerate(values):
+                    top = y + 63 + i * row
+                    fill = next(c for limit, _, c in palette if value <= limit * best)
+                    box(x, top, step - 4, row - 4, fill)
+                    number = f"{value:,.1f}" if cycles else f"{value:,.0f}"
+                    font = min(17, int((step - 9) / (0.65 * len(number))))
+                    text(center, top + 21, number, font, bold=value == best, center=True)
         for i, profile in enumerate(profiles):
-            text(22, y + 79 + i * 30, label(profile), 15, i == 0)
-        y += 94 + 30 * len(profiles)
+            top = y + 63 + i * row
+            if not i:
+                box(12, top, 4, row - 4, "#58a6ff")
+            text(23, top + 21, label(profile), 16, color="#79c0ff" if not i else "#e6edf3", bold=not i)
     return "\n".join([*svg, "</svg>", ""])
 
 
-def render(captures):
+def chart_stem(mode):
+    file = MODES[mode][1]
+    return file + "-no-locks" if mode == "unlocked" else file
+
+
+def comparison_images(warm, modes, directory):
+    images = {}
+    for mode in modes:
+        stem = chart_stem(mode)
+        images[directory / (stem + ".svg")] = chart(warm, mode)
+        images[directory / (stem + "-cycles.svg")] = chart(warm, mode, cycles=True)
+    return images
+
+
+def saved_charts(paths, directory):
+    """Use the same renderer for the standalone chart commands and the README."""
+    images = {}
+    for path in paths:
+        modes = [mode for mode, spec in MODES.items() if spec[1] == path.stem]
+        if not modes:
+            raise ValueError(f"Unknown comparison file {path}")
+        rows = json.loads(path.read_text())
+        metrics = {(r["op"], r["impl"]): r["metrics"] for r in rows if "samples" in r}
+        warm = {}
+        for mode in modes:
+            _, _, ops, profiles = MODES[mode]
+            for op in ops:
+                for size in SIZES:
+                    for profile in profiles:
+                        key = f"{op}-{size}", bench.LABELS.get(profile, profile)
+                        if key not in metrics or "core cycles/op" not in metrics[key]:
+                            raise ValueError(f"Missing comparison or core cycles for {key} in {path}")
+                        warm[mode, op, size, profile] = metrics[key]
+        images.update(comparison_images(warm, modes, directory))
+    directory.mkdir(parents=True, exist_ok=True)
+    for path, content in images.items():
+        path.write_text(content)
+
+
+def comparison_note(warm, mode):
+    if mode == "locked":
+        local = warm[mode, "solo", "32", "fib"]
+        reference = warm[mode, "solo", "32", "abc"]
+        large = warm[mode, "solo", "128m", "fib"]
+        return (
+            f"At **32 B**, fibmalloc averages **{local['core cycles/op']:,.1f} core cycles** per pair "
+            f"and abcmalloc averages {reference['core cycles/op']:,.1f}. "
+            f"Reusing a **128 MB** mapping takes **{large['p50 ns']:,.0f} ns** at p50 "
+            f"and **{large['p99.9 ns']:,.0f} ns** at p99.9 with fibmalloc.\n\n"
+        )
+    if mode == "unlocked":
+        mixed = warm[mode, "solo", "mixed", "fib-single"]
+        return (
+            f"For **mixed sizes**, fibmalloc measures **{mixed['p50 ns']:,.0f} ns** at p50 "
+            f"and **{mixed['p99.9 ns']:,.0f} ns** at p99.9.\n\n"
+        )
+    if mode in ("two", "eight"):
+        size = "4k" if mode == "two" else "32"
+        fib, abc, sn = (
+            warm[mode, "swap", size, profile]["p99.9 ns"]
+            for profile in ("fib", "abc", "snmalloc")
+        )
+        return (
+            f"For **{SIZES[size]} cross-thread pairs**, p99.9 is **{fib:,.0f} ns** with fibmalloc, "
+            f"{abc:,.0f} ns with abcmalloc and {sn:,.0f} ns with snmalloc.\n\n"
+        )
+    return ""
+
+
+def render(captures, probe, contention):
     warm, cold, ratios = measurements(captures)
-    files = {}
+    files = {
+        RESULTS / "contention.json": json.dumps(contention, allow_nan=False, indent=2) + "\n",
+        RESULTS / "bitmap.json": json.dumps(probe, allow_nan=False, indent=2) + "\n",
+        RESULTS / "bitmap.bbench": profile_bitmap.summary(probe),
+    }
     for file, records in captures.items():
         files[RESULTS / (file + ".json")] = (
             json.dumps(records, indent=2, allow_nan=False) + "\n"
@@ -472,18 +632,23 @@ def render(captures):
     doc = replace(
         doc,
         "processor",
-        f"**{model}** · Latencies are in **nanoseconds**. "
-        "Expand the section below each table for [TSC reference cycles](#benchmark-results).",
+        f"**{model}** · **p50 and p99.9 in nanoseconds** · "
+        "Expand each comparison for [CPU core cycles per pair](#benchmark-results).",
     )
-    doc = replace(doc, "bitmap", bitmap_profile(captures["single"][0]))
+    doc = replace(doc, "bitmap", bitmap_profile(captures["single"][0], probe))
     details, relative = [], []
-    for mode, (title, _, _, _) in MODES.items():
-        latency = (
-            f"{comparison(warm, mode)}\n\n"
-            "<details>\n<summary>p50 / p99.9 in TSC reference cycles</summary>\n\n"
-            f"{comparison(warm, mode, TSC)}\n\n</details>"
+    files.update(comparison_images(warm, MODES, CHARTS))
+    for mode, (title, file, _, _) in MODES.items():
+        stem = chart_stem(mode)
+        doc = replace(
+            doc,
+            mode,
+            comparison_note(warm, mode)
+            + f"![{title} · p50 and p99.9 latency in nanoseconds](benches/charts/{stem}.svg)\n\n"
+            "<details>\n<summary>CPU core cycles per pair</summary>\n\n"
+            f"![{title} · user-mode CPU core cycles per pair](benches/charts/{stem}-cycles.svg)\n\n"
+            f"[TSC reference cycles, core cycles and memory use](benches/results/{file}.bbench)\n\n</details>",
         )
-        doc = replace(doc, mode, latency)
         opened = " open" if mode == "locked" else ""
         relative.append(
             f"<details{opened}>\n<summary>{title}</summary>\n\n"
@@ -502,18 +667,21 @@ def render(captures):
     files[readme] = replace(doc, "host", environment(captures))
     index = RESULTS / "README.md"
     stamp = date.fromisoformat(captures["single"][0]["measured"]).strftime("%-d %B %Y")
-    files[index] = replace(index.read_text(), "date", "## Allocation on " + stamp)
-    for file in ("single", "workers-2", "workers-8"):
-        files[CHARTS / (file + ".svg")] = chart(warm, file)
+    results = replace(index.read_text(), "date", "## Allocation on " + stamp)
+    files[index] = replace(
+        results, "contention", contention_profile(captures["workers-8"][0], contention)
+    )
     return files
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--resume", type=Path, help="reuse completed groups in an interrupted capture directory")
+    source.add_argument(
         "--render-only",
         action="store_true",
-        help="regenerate from the four saved JSON captures",
+        help="regenerate from the saved JSON captures and profiles",
     )
     parser.add_argument("--cpu", type=int, help="first worker CPU")
     parser.add_argument("--other-cpu", type=int, help="second worker CPU")
@@ -522,6 +690,8 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD, prefix="rebake-") as work:
         staging = Path(work)
         if args.render_only:
+            probe = json.loads((RESULTS / "bitmap.json").read_text())
+            contention = json.loads((RESULTS / "contention.json").read_text())
             captures = {
                 file: json.loads((RESULTS / (file + ".json")).read_text())
                 for file in WORKERS
@@ -541,10 +711,14 @@ def main():
                 parser.error(
                     "the published comparison requires eight distinct logical CPUs"
                 )
-            captures = capture(staging, cpu, other)
+            directory = args.resume or Path(tempfile.mkdtemp(dir=BUILD, prefix="measure-"))
+            if not directory.is_dir():
+                parser.error(f"missing capture directory {directory}")
+            print(f"To resume this run, use --resume {directory} --cpu {cpu} --other-cpu {other}", flush=True)
+            captures, probe, contention = capture(directory.resolve(), cpu, other)
         # Finish validation and rendering before replacing any published file.
         pending = []
-        for i, (path, content) in enumerate(render(captures).items()):
+        for i, (path, content) in enumerate(render(captures, probe, contention).items()):
             if path.exists() and path.read_text() == content:
                 continue
             staged = staging / str(i)
@@ -552,6 +726,8 @@ def main():
             pending.append((staged, path))
         for staged, path in pending:
             staged.replace(path)
+        if not args.render_only and not args.resume:
+            shutil.rmtree(directory)
         print(f"Verified the comparison and updated {len(pending)} files.")
 
 

@@ -1,0 +1,31 @@
+# Where snmalloc saves work
+
+The [comparison](../../README.md#comparison) measures a free and a replacement allocation together. The [single-threaded](single.bbench), [two-worker](workers-2.bbench) and [eight-worker](workers-8.bbench) results include instructions and user-mode core cycles per pair. Core cycles include the measured loop and its synchronization. Only the free, allocation and first-byte checks are inside the per-pair latency timer.
+
+The 24 December 2026 [path counts](paths.csv) use separate instrumented builds of [fibmalloc](../../src) (allocator header digest `16868d2721cc`) and [snmalloc](https://github.com/microsoft/snmalloc/tree/28004f0ef67aef24d2d8a63af9f3e8727abfc283). The [driver](../fib_threads.cpp) ran 131,072 pairs per process, with 256 objects per worker and seeds 902314–902318. Each thread counted the calls and branches described below between the end of warmup and the end of the measured loop. The figures are medians of five process totals. The latency charts use uninstrumented builds.
+
+## Small local allocations
+
+On a small request, [snmalloc takes the next pointer from a per-class list](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mem/corealloc.h#L636-L664). It checks its incoming messages when it needs a refill. On a local free it uses the page map to find the slab and [links the freed object into its free list](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mem/corealloc.h#L1048-L1096).
+
+Fibmalloc keeps allocation metadata outside the object. Its [free path](../../src/tapi.hpp) first tries the last pointer and a page-to-run hint. A hint hit still needs a [slot index and live-byte check](../../src/fib_runs.hpp). A rotating set of 256 objects can hit the hint on every free without ever returning the last pointer. The [arena](../../src/arena.hpp) can keep a matching freed slot ready for immediate reuse. In a threaded build, free and allocation each enter the [owner gate](../../src/fib_gate.hpp) and advance the inbox polling counter. This work also applies when a thread runs alone.
+
+On the main thread at 32 B, every free hit the page hint and every allocation reused the hot slot. Fibmalloc checked the inbox 16,384 times. Snmalloc satisfied 130,560 requests directly from the list and checked for messages 512 times. The locked loop averaged 131.6 retired instructions per pair for fibmalloc and 77.4 for snmalloc, including the driver’s timekeeping.
+
+For mixed sizes, 129,182 allocations came from the per-class caches. Only 29 reached the bitmap search and 26 found a compatible class. The bitmap search for a compatible larger class runs only when both the exact cache and the active run are empty. The [bitmap profile](../../README.md#profiling-small-allocations) isolates those misses. Optimizing the search alone has little effect on steady-state cache hits.
+
+## Whole pages
+
+The local 4 KiB test uses about 236 core cycles per pair for both allocators. At 64 KiB, fibmalloc uses 311 and snmalloc uses 265. One cost to investigate is the [page hint table](../../src/arena.hpp). It maps each page to one entry, so pages that map to the same entry displace one another. There were 15,360 misses for 4 KiB grants and 75,776 for 64 KiB in the same 131,072-pair test. Each miss needs an owner lookup and a run lookup. Changing the page hash can be tested independently of increasing the per-worker memory budget.
+
+## Cross-thread frees
+
+Fibmalloc publishes a pointer on each successful [inbox](../../src/mpsc_free.hpp) reservation. A sender normally reads the cached consumer position on the same cache line as the write position. It refreshes that position when the ring appears full. Reserving a slot still requires an atomic compare-and-exchange. If the ring fills, the sender records the free in the run’s overflow bitmap. The owner processes both queues.
+
+Snmalloc charges the size class against a [per-sender byte budget](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mem/remotecache.h#L227-L244). The [default budget](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mitigations/allocconfig.h#L78-L95) is 16 KiB on this build. It [groups messages by destination](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mem/remotecache.h#L290-L326) and can publish a whole segment with [one atomic exchange](https://github.com/microsoft/snmalloc/blob/28004f0ef67aef24d2d8a63af9f3e8727abfc283/src/snmalloc/mem/freelist_queue.h#L168-L185). A 32-byte stream amortizes that cost over hundreds of frees. At 4 KiB only four objects fit. At 64 KiB one object exceeds the budget.
+
+At 32 B with two workers, fibmalloc completed 131,064 ring reservations without a single failed compare-and-exchange and sent eight frees to the overflow bitmap. The producers read the consumer position 272 times. Snmalloc published just 256 segments. This points to publication frequency as a source of overhead even with a single sender per queue. With mixed requests snmalloc published 2,203 segments. At 4 KiB it published 32,768 and at 64 KiB it published 131,072.
+
+The [eight-worker exchange](workers-8.bbench) shows a tradeoff at 32 B. Snmalloc takes 28 ns at p50 and 1,698 ns at p99.9. Fibmalloc takes 46 ns and 1,127 ns respectively. At 4 KiB, fibmalloc uses 1,269 core cycles per pair and snmalloc uses 1,513. At 64 KiB fibmalloc still uses fewer cycles on average, but its p99.9 reaches 61,442 ns compared with 19,506 ns for snmalloc. The two-core CPU quota and competing host work affect these measurements.
+
+The ring exchange has one sender per owner even with eight workers. Its cost includes transferring cache lines between cores. The [many-sender test](README.md#many-senders-one-owner) puts up to seven producers on the same queue, where reservations can collide. A sender-side cache would have to make pending frees visible to the owner during worker exit, snapshot and reset, including when a sender stops allocating. Simply deferring publication until a sender accumulates a full batch would break that guarantee.

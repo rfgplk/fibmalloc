@@ -7,6 +7,7 @@ from pathlib import Path
 
 from allocation_analysis import LABELS, THEMES
 from prepare import ROOT
+from rebake_benches import WORKERS, saved_charts
 
 METRICS = {
     "p50": "Median latency",
@@ -115,7 +116,12 @@ def main():
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--charts", type=Path, default=ROOT / "benches/charts")
     args = parser.parse_args()
-    render(*comparisons(args.files), args.charts)
+    paired = [path for path in args.files if path.stem in WORKERS]
+    other = [path for path in args.files if path.stem not in WORKERS]
+    if paired:
+        saved_charts(paired, args.charts)
+    if other:
+        render(*comparisons(other), args.charts)
 
 
 if __name__ == "__main__":

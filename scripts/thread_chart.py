@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""compare within-round medians from the threaded benchmark"""
+"""Render the README comparison SVGs or plot an archived thread ratio capture."""
 
 import argparse
 import json
@@ -7,8 +7,9 @@ from pathlib import Path
 
 from allocation_analysis import THEMES
 from prepare import ROOT
+from rebake_benches import RESULTS, WORKERS, saved_charts
 
-SIZES = {"32": "32 B", "mixed": "1–512 B", "4k": "4 KiB"}
+ARCHIVE_SIZES = {"32": "32 B", "mixed": "1–512 B", "4k": "4 KiB"}
 MODES = {"solo": "One worker", "dual": "Two local", "swap": "Two exchanging"}
 METRICS = {"p50": "p50", "p999": "p99.9", "cpu_ns": "CPU time", "ns": "Wall time"}
 
@@ -26,7 +27,7 @@ def ratios(file, baseline):
     counts = set()
     data = []
     for mode in MODES:
-        for size in SIZES:
+        for size in ARCHIVE_SIZES:
             key = f"{mode}-{size}"
             current = samples[key, "fibmalloc"]
             counts.add((len(current), current[0]["n"]))
@@ -94,11 +95,11 @@ def plot(file, dest, baseline):
             for k, metric in enumerate(METRICS.values()):
                 label(x + k + 0.5, 2.45, metric, 10, muted, True)
         for i, line in enumerate(data):
-            mode, size = divmod(i, 3)
+            mode, size = divmod(i, len(ARCHIVE_SIZES))
             y = 3.35 + i * 0.85 + mode * 0.25
             if size == 1:
                 label(0, y, list(MODES.values())[mode], bold=True)
-            label(2.12, y, list(SIZES.values())[size], color=muted)
+            label(2.12, y, list(ARCHIVE_SIZES.values())[size], color=muted)
             for j, value in enumerate(line):
                 x = 3.2 + j + (j // 4) * 0.25
                 color = colors[1 if value < 1 else 0]
@@ -130,9 +131,14 @@ def plot(file, dest, baseline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--file", type=Path, default=ROOT / "benches/results/threads.json"
+        "--file", type=Path, help="render one comparison file or an archived threads.json"
     )
     parser.add_argument("--dest", type=Path, default=ROOT / "benches/charts")
     parser.add_argument("--baseline", default="original")
     args = parser.parse_args()
-    plot(args.file, args.dest, args.baseline)
+    if args.file is None:
+        saved_charts([RESULTS / f"{name}.json" for name in WORKERS], args.dest)
+    elif args.file.stem in WORKERS:
+        saved_charts([args.file], args.dest)
+    else:
+        plot(args.file, args.dest, args.baseline)

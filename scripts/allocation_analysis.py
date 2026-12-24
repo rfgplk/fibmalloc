@@ -353,9 +353,11 @@ def write_tables(tables, directory):
 
 def case_label(case):
     size = case["size_bytes"]
-    if size >= MIB:
+    if size >= 1_000_000 and size % 1_000_000 == 0:
+        label = f"{size // 1_000_000} MB"
+    elif size >= MIB and size % MIB == 0:
         label = f"{size // MIB} MiB"
-    elif size >= 1024:
+    elif size >= 1024 and size % 1024 == 0:
         label = f"{size // 1024} KiB"
     else:
         label = f"{size} B"
@@ -777,6 +779,11 @@ def main():
     )
     parser.add_argument("--charts", type=Path, default=ROOT / "benches/charts")
     args = parser.parse_args()
+    from rebake_benches import WORKERS, saved_charts
+
+    if args.capture.stem in WORKERS:
+        saved_charts([args.capture], args.charts)
+        return
     report = load_report(args.capture)
     tables = summarize(report)
     write_tables(tables, args.results)
