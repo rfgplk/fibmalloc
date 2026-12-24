@@ -15,7 +15,7 @@ The [comparison](../../README.md#comparison) starts with the main thread, first 
 | Eight workers | [Medians](workers-8.bbench) | [JSON](workers-8.json) |
 | Two freestanding workers | [Medians](workers-native.bbench) | [JSON](workers-native.json) |
 
-The latency charts show medians and p99.9 times in nanoseconds. Each column uses the fastest allocator in that column as the color reference.
+The latency charts show medians and p99.9 times in nanoseconds. Each column uses the fastest allocator in that column as the color reference. Expand the [comparison tables](../../README.md#comparison) for the recorded TSC reference cycles.
 
 ![Latency on the main thread with locking enabled and disabled](../charts/single.svg)
 

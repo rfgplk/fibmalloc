@@ -1,0 +1,50 @@
+{
+  "measured": "2026-12-24",
+  "cpu_model": "Intel(R) Core(TM) i7-5960X CPU @ 3.00GHz",
+  "cpu": 15,
+  "headers": "41436ce81d1dad144ecdc64a92a1cbe18ca73c04222f7b9d5e6a156b005f5256",
+  "micron": "4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121",
+  "rounds": 7,
+  "medians": {
+    "32B": {
+      "0": {
+        "cycles": 21.17,
+        "instructions": 60.22
+      },
+      "1": {
+        "cycles": 21.3,
+        "instructions": 60.28
+      }
+    },
+    "mixed": {
+      "0": {
+        "cycles": 21.74,
+        "instructions": 57.95
+      },
+      "1": {
+        "cycles": 21.82,
+        "instructions": 58.1
+      }
+    },
+    "128B-in-160B": {
+      "0": {
+        "cycles": 29.89,
+        "instructions": 60.96
+      },
+      "1": {
+        "cycles": 34.78,
+        "instructions": 68.04
+      }
+    },
+    "burst": {
+      "0": {
+        "cycles": 30.6,
+        "instructions": 72.86
+      },
+      "1": {
+        "cycles": 29.43,
+        "instructions": 71.68
+      }
+    }
+  }
+}

@@ -24,6 +24,9 @@ ROUNDS = 7
 FIRST_SEED = 902314
 SAMPLES = {1: 1_000_000, 2: 65536, 8: 65536}
 SIZES = {"32": "32 B", "mixed": "Mixed", "4k": "4 KiB"}
+NS = ("p50 ns", "p99.9 ns")
+TSC = ("p50", "p99.9")
+TIMING = ("CPU ns/op", "ns/op")
 PROFILES = (
     "fib",
     "fib-provisioned",
@@ -159,6 +162,7 @@ def measurements(captures):
                 key in warm
                 or build["micron"] != MICRON
                 or row["measured"] != stamp
+                or row["cpu_model"] != captures["single"][0]["cpu_model"]
                 or len(samples) != ROUNDS
                 or len(set(row["cpus"])) != count
                 or row["cpus"] != cpus[:count]
@@ -181,8 +185,11 @@ def measurements(captures):
             scale = median(c["ns"] / c["ticks"] for c in row["clock"])
             if scale != row["ns_per_tick"]:
                 raise ValueError(f"Incorrect clock calibration for {key}")
-            for raw, column in (("p50", "p50 ns"), ("p999", "p99.9 ns")):
-                if median(s[raw] for s in samples) * scale != metrics[column]:
+            for raw, ticks, column in zip(("p50", "p999"), TSC, NS, strict=True):
+                observed = median(s[raw] for s in samples)
+                if observed != metrics[ticks]:
+                    raise ValueError(f"Incorrect {ticks} TSC count for {key}")
+                if observed * scale != metrics[column]:
                     raise ValueError(f"Incorrect {column} for {key}")
             if key[-1].removesuffix("-single") in bench.MICRON_PROFILES:
                 if key[-1].startswith("fib") and build["headers"] != headers:
@@ -231,17 +238,12 @@ def name(profile):
     return "**fibmalloc**" if title == "fibmalloc" else title
 
 
-def comparison(values, mode, *, timing=False, relative=False):
+def comparison(values, mode, metrics=NS, *, relative=False):
     _, _, ops, profiles = MODES[mode]
     headings = ["Peer" if relative else "Allocator"]
     if relative:
         profiles = profiles[1:]
-    if timing:
-        metrics = ("CPU ns/op", "ns/op")
-    elif relative:
-        metrics = ("p50", "p99.9")
-    else:
-        metrics = ("p50 ns", "p99.9 ns")
+    timing = metrics == TIMING
     fmt = ".2f" if relative else ",.1f" if timing else ",.0f"
     suffix = "×" if relative else ""
     for op in ops:
@@ -302,11 +304,47 @@ def startup(warm, cold):
     )
 
 
+def cpu_model(captures):
+    return captures["single"][0]["cpu_model"].replace("(R)", "").replace("(TM)", "")
+
+
+def bitmap_profile(first):
+    """Keep the independent hardware counter probe tied to its measured build."""
+    path = RESULTS / "bitmap.json"
+    if not path.exists():
+        return ""
+    probe = json.loads(path.read_text())
+    if (
+        probe["headers"] != first["build"]["headers"]
+        or probe["micron"] != first["build"]["micron"]
+        or probe["cpu_model"] != first["cpu_model"]
+        or probe["measured"] != first["measured"]
+    ):
+        return ""
+    labels = {
+        "32B": "32 B",
+        "mixed": "Mixed, 112 allocations",
+        "128B-in-160B": "128 B with a 160 B run available",
+        "burst": "Mixed, 512 allocations",
+    }
+    rows = []
+    for key, label in labels.items():
+        medians = probe["medians"][key]
+        rows.append([label, *(f"{medians[flag]['cycles']:.2f}" for flag in ("1", "0"))])
+    return (
+        f"The [hardware counters](benches/hardware_counters.hpp) measured **user-mode CPU core cycles per allocation** "
+        f"on logical CPU {probe['cpu']}. These [medians](benches/results/bitmap.bbench) cover "
+        f"{probe['rounds']} runs per setting of `FIBMALLOC_BITMAP_REUSE`. "
+        "Each run averages cycles over allocation batches and excludes frees.\n\n"
+        + table(["Workload", "Search on (default)", "Search off"], rows)
+    )
+
+
 def environment(captures):
     first = captures["single"][0]
     stamp = date.fromisoformat(first["measured"]).strftime("%-d %B %Y")
     compiler = first["build"]["compiler"]
-    model = first["cpu_model"].replace("(R)", "").replace("(TM)", "")
+    model = cpu_model(captures)
     pins = ", ".join(str(c) for c in captures["workers-8"][0]["cpus"])
     digest = first["build"]["headers"][:12]
     return (
@@ -430,20 +468,33 @@ def render(captures):
         files[RESULTS / (file + ".bbench")] = stream.getvalue()
     readme = ROOT / "README.md"
     doc = readme.read_text()
+    model = cpu_model(captures).partition(" CPU @")[0]
+    doc = replace(
+        doc,
+        "processor",
+        f"**{model}** · Latencies are in **nanoseconds**. "
+        "Expand the section below each table for [TSC reference cycles](#benchmark-results).",
+    )
+    doc = replace(doc, "bitmap", bitmap_profile(captures["single"][0]))
     details, relative = [], []
     for mode, (title, _, _, _) in MODES.items():
-        doc = replace(doc, mode, comparison(warm, mode))
+        latency = (
+            f"{comparison(warm, mode)}\n\n"
+            "<details>\n<summary>p50 / p99.9 in TSC reference cycles</summary>\n\n"
+            f"{comparison(warm, mode, TSC)}\n\n</details>"
+        )
+        doc = replace(doc, mode, latency)
         opened = " open" if mode == "locked" else ""
         relative.append(
             f"<details{opened}>\n<summary>{title}</summary>\n\n"
-            f"{comparison(ratios, mode, relative=True)}\n\n</details>"
+            f"{comparison(ratios, mode, TSC, relative=True)}\n\n</details>"
         )
         if mode != "native":
             details.append(
                 f"<details>\n<summary>{title}</summary>\n\n"
-                f"{comparison(warm, mode, timing=True)}\n\n"
+                f"{comparison(warm, mode, TIMING)}\n\n"
                 "**CPU / elapsed time relative to each peer**\n\n"
-                f"{comparison(ratios, mode, timing=True, relative=True)}\n\n</details>"
+                f"{comparison(ratios, mode, TIMING, relative=True)}\n\n</details>"
             )
     doc = replace(doc, "ratios", "\n\n".join(relative))
     doc = replace(doc, "timing", "\n\n".join(details))

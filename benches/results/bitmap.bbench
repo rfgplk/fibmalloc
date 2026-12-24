@@ -1,0 +1,10 @@
+CPU 15, median of seven runs per policy.
+Workload         Bitmap   Cycles/push    Instructions/push
+32B                   0         21.17                60.22
+mixed                 0         21.74                57.95
+128B-in-160B          0         29.89                60.96
+burst                 0         30.60                72.86
+32B                   1         21.30                60.28
+mixed                 1         21.82                58.10
+128B-in-160B          1         34.78                68.04
+burst                 1         29.43                71.68

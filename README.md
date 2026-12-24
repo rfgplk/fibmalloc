@@ -21,7 +21,13 @@
 
 #### Comparison
 
-Each cell shows **p50 / p99.9 latency in nanoseconds** for one free and replacement allocation. The first number is the median. About one pair in 1,000 took longer than the second number. Mixed requests range from 1 to 512 bytes. Lower is better.
+<!-- bench:processor -->
+
+**Intel Core i7-5960X** · Latencies are in **nanoseconds**. Expand the section below each table for [TSC reference cycles](#benchmark-results).
+
+<!-- /bench:processor -->
+
+Each cell shows **p50 / p99.9** for one free and replacement allocation. The first number is the median. About one pair in 1,000 took longer than the second number. Mixed requests range from 1 to 512 bytes. Lower is better.
 
 ##### Single Threaded (with locking)
 
@@ -44,6 +50,26 @@ The main thread runs the test. Fibmalloc and abcmalloc use their thread-safe bui
 | oneTBB | 34 / 55 | 41 / 93 | 54 / 113 |
 | libumem | 35 / 58 | 42 / 61 | 41 / 69 |
 
+<details>
+<summary>p50 / p99.9 in TSC reference cycles</summary>
+
+| Allocator | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 81 / 150 | 81 / 183 | 108 / 234 |
+| fibmalloc, 16 MiB | 81 / 174 | 108 / 222 | 117 / 228 |
+| abcmalloc | 87 / 132 | 105 / 222 | 138 / 231 |
+| gperftools TCMalloc | 63 / 84 | 66 / 105 | 93 / 120 |
+| Google TCMalloc | 75 / 105 | 75 / 303 | 96 / 2,250 |
+| snmalloc | 57 / 102 | 63 / 135 | 102 / 153 |
+| rpmalloc | 63 / 84 | 69 / 120 | 96 / 435 |
+| jemalloc | 69 / 165 | 69 / 684 | 93 / 345 |
+| mimalloc | 84 / 135 | 63 / 147 | 135 / 234 |
+| glibc | 63 / 111 | 63 / 186 | 87 / 150 |
+| oneTBB | 102 / 165 | 123 / 279 | 162 / 339 |
+| libumem | 105 / 174 | 126 / 183 | 123 / 207 |
+
+</details>
+
 <!-- /bench:locked -->
 
 ##### Single Threaded (locking OFF)
@@ -57,6 +83,17 @@ These two allocators support a single-threaded configuration in the [runner](scr
 | **fibmalloc** | 26 / 42 | 26 / 48 | 33 / 61 |
 | fibmalloc, 16 MiB | 26 / 42 | 35 / 68 | 36 / 71 |
 | abcmalloc | 27 / 36 | 34 / 73 | 45 / 63 |
+
+<details>
+<summary>p50 / p99.9 in TSC reference cycles</summary>
+
+| Allocator | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: |
+| **fibmalloc** | 78 / 126 | 78 / 144 | 99 / 183 |
+| fibmalloc, 16 MiB | 78 / 126 | 105 / 204 | 108 / 213 |
+| abcmalloc | 81 / 108 | 102 / 219 | 135 / 189 |
+
+</details>
 
 <!-- /bench:unlocked -->
 
@@ -81,6 +118,26 @@ Each worker frees its own objects in the **local** tests. In the **swap** tests,
 | oneTBB | 42 / 75 | 48 / 106 | 64 / 141 | 90 / 1,578 | 99 / 1,614 | 245 / 620 |
 | libumem | 42 / 97 | 48 / 321 | 47 / 89 | 43 / 110 | 73 / 3,598 | 57 / 158 |
 
+<details>
+<summary>p50 / p99.9 in TSC reference cycles</summary>
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 93 / 228 | 105 / 237 | 126 / 342 | 258 / 1,497 | 222 / 1,192 | 195 / 1,143 |
+| fibmalloc, 16 MiB | 93 / 240 | 123 / 297 | 135 / 339 | 243 / 1,464 | 276 / 1,305 | 249 / 1,216 |
+| abcmalloc | 105 / 174 | 138 / 417 | 168 / 294 | 152 / 35,151 | 210 / 42,168 | 218 / 39,702 |
+| gperftools TCMalloc | 72 / 162 | 72 / 1,002 | 102 / 453 | 69 / 246 | 150 / 1,920 | 105 / 318 |
+| Google TCMalloc | 81 / 171 | 84 / 669 | 105 / 3,159 | 81 / 276 | 156 / 816 | 108 / 3,868 |
+| snmalloc | 66 / 153 | 72 / 174 | 120 / 228 | 69 / 774 | 156 / 6,348 | 210 / 21,846 |
+| rpmalloc | 69 / 105 | 75 / 156 | 102 / 558 | 69 / 288 | 249 / 675 | 123 / 5,619 |
+| jemalloc | 78 / 249 | 75 / 873 | 99 / 312 | 75 / 261 | 150 / 3,240 | 99 / 525 |
+| mimalloc | 96 / 183 | 72 / 180 | 172 / 260 | 378 / 5,394 | 270 / 4,503 | 177 / 13,065 |
+| glibc | 72 / 138 | 72 / 294 | 156 / 288 | 69 / 327 | 156 / 3,768 | 1,134 / 134,655 |
+| oneTBB | 126 / 225 | 144 / 318 | 192 / 424 | 270 / 4,734 | 297 / 4,842 | 735 / 1,860 |
+| libumem | 126 / 291 | 144 / 963 | 141 / 267 | 129 / 330 | 220 / 10,794 | 172 / 474 |
+
+</details>
+
 <!-- /bench:two -->
 
 ##### 8 Worker
@@ -103,6 +160,26 @@ All eight workers run the same loop. In the swap tests, each worker passes its b
 | glibc | 27 / 52 | 28 / 145 | 61 / 104 | 27 / 147 | 59 / 1,958 | 370 / 68,440 |
 | oneTBB | 47 / 95 | 59 / 167 | 75 / 172 | 99 / 1,773 | 105 / 1,625 | 281 / 2,310 |
 | libumem | 53 / 115 | 61 / 587 | 57 / 109 | 56 / 165 | 81 / 7,094 | 65 / 236 |
+
+<details>
+<summary>p50 / p99.9 in TSC reference cycles</summary>
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 108 / 288 | 112 / 345 | 144 / 412 | 248 / 1,695 | 256 / 1,287 | 243 / 2,080 |
+| fibmalloc, 16 MiB | 120 / 710 | 144 / 537 | 184 / 710 | 303 / 2,210 | 344 / 1,920 | 380 / 2,004 |
+| abcmalloc | 132 / 236 | 168 / 630 | 186 / 580 | 232 / 22,971 | 342 / 27,684 | 356 / 24,180 |
+| gperftools TCMalloc | 81 / 216 | 88 / 2,307 | 108 / 432 | 81 / 303 | 164 / 5,037 | 128 / 432 |
+| Google TCMalloc | 100 / 224 | 104 / 1,050 | 124 / 4,611 | 100 / 480 | 171 / 1,314 | 136 / 5,502 |
+| snmalloc | 80 / 192 | 84 / 224 | 132 / 256 | 88 / 1,080 | 176 / 7,232 | 284 / 27,819 |
+| rpmalloc | 81 / 120 | 88 / 222 | 116 / 656 | 88 / 468 | 261 / 752 | 144 / 7,761 |
+| jemalloc | 92 / 309 | 92 / 1,312 | 112 / 492 | 92 / 429 | 164 / 6,364 | 124 / 678 |
+| mimalloc | 116 / 236 | 88 / 315 | 192 / 348 | 288 / 5,756 | 296 / 4,296 | 204 / 15,462 |
+| glibc | 80 / 156 | 84 / 435 | 184 / 312 | 81 / 440 | 176 / 5,874 | 1,110 / 205,311 |
+| oneTBB | 140 / 284 | 176 / 500 | 225 / 516 | 296 / 5,319 | 316 / 4,876 | 844 / 6,930 |
+| libumem | 159 / 344 | 184 / 1,761 | 172 / 328 | 168 / 495 | 244 / 21,280 | 196 / 708 |
+
+</details>
 
 <!-- /bench:eight -->
 
@@ -466,7 +543,22 @@ On amd64, `threads --freestanding` links the driver with micron startup and uses
 
 ###### Profiling small allocations
 
-Run `ninja bench_bitmap` to compare the small-allocation path with the larger-class search enabled and disabled. This Linux probe requires access to user-space hardware performance counters. It measures cycles and instructions for allocations only. It returns slots directly to their runs between batches so the next allocation has to consult the run bitmap. The 32-byte case spans both bitmap words. The mixed cases cover 16 classes. The fallback case starts with a 160-byte run and requests 128 bytes. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The compiler stack reports and disassembly are in `bin/bitmap/`.
+The [bitmap probe](benches/fib_bitmap.cpp) compares small allocations with the larger-class search enabled and disabled. It returns slots directly to their runs between batches so the next allocation has to consult the run bitmap. The 32-byte case spans both bitmap words. The mixed cases cover 16 classes. The fallback case starts with a 160-byte run and requests 128 bytes.
+
+<!-- bench:bitmap -->
+
+The [hardware counters](benches/hardware_counters.hpp) measured **user-mode CPU core cycles per allocation** on logical CPU 15. These [medians](benches/results/bitmap.bbench) cover 7 runs per setting of `FIBMALLOC_BITMAP_REUSE`. Each run averages cycles over allocation batches and excludes frees.
+
+| Workload | Search on (default) | Search off |
+| --- | ---: | ---: |
+| 32 B | 21.30 | 21.17 |
+| Mixed, 112 allocations | 21.82 | 21.74 |
+| 128 B with a 160 B run available | 34.78 | 29.89 |
+| Mixed, 512 allocations | 29.43 | 30.60 |
+
+<!-- /bench:bitmap -->
+
+Run `ninja bench_bitmap` on Linux with access to user-space hardware performance counters. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The compiler stack reports and disassembly are in `bin/bitmap/`.
 
 ###### Comparison providers
 
@@ -514,7 +606,9 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 The [driver](benches/fib_threads.cpp) fills 256 slots per worker and runs 8,192 warmup pairs per worker. Each timed pair checks the first byte of the old object, frees it, allocates a replacement and writes its first byte. A single-threaded process measures 1,000,000 pairs on the main thread. The two- and eight-worker processes split 65,536 pairs evenly among the workers.
 
-The driver merges each process's latency histograms before computing p50 and p99.9. The runner converts timestamp counter ticks to nanoseconds using the median of five measurements against `CLOCK_MONOTONIC_RAW`. The [comparison](#comparison) shows the median of each percentile over seven processes, rounded to the nearest nanosecond. For latencies above 65,535 ticks (about 22 µs here), the histogram reports the upper edge of each bin. The per-pair timers exclude batch barriers and the final drain of cross-thread frees.
+The [timer](benches/bench_common.hpp) reads the processor's timestamp counter (TSC) with a fenced `RDTSC` around each pair. The **TSC reference cycles** in the [comparison](#comparison) come directly from the recorded percentiles. They measure elapsed time at a fixed reference rate. The comparison driver does not record CPU core cycles. The [bitmap probe](#profiling-small-allocations) measures those separately.
+
+The driver merges each process's latency histograms before computing p50 and p99.9. The tables show the median of each percentile over seven processes. The runner converts ticks to nanoseconds using the median of five measurements against `CLOCK_MONOTONIC_RAW` and rounds to the nearest nanosecond for display. For latencies above 65,535 ticks (about 22 µs here), the histogram reports the upper edge of each bin. The per-pair timers exclude batch barriers and the final drain of cross-thread frees.
 
 ###### Latency ratios
 
@@ -771,6 +865,16 @@ The [static amd64 comparison](benches/results/workers-native.json) uses two micr
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **fibmalloc** | 35 / 80 | 35 / 84 | 44 / 108 | 85 / 507 | 91 / 413 | 72 / 371 |
 | abcmalloc | 39 / 43 | 45 / 108 | 59 / 120 | 67 / 10,619 | 92 / 9,894 | 66 / 19,439 |
+
+<details>
+<summary>p50 / p99.9 in TSC reference cycles</summary>
+
+| Allocator | Local 32 B<br>p50 / p99.9 | Local mixed<br>p50 / p99.9 | Local 4 KiB<br>p50 / p99.9 | Swap 32 B<br>p50 / p99.9 | Swap mixed<br>p50 / p99.9 | Swap 4 KiB<br>p50 / p99.9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | 104 / 240 | 104 / 252 | 132 / 324 | 255 / 1,520 | 273 / 1,240 | 216 / 1,113 |
+| abcmalloc | 116 / 128 | 136 / 324 | 176 / 360 | 200 / 31,854 | 276 / 29,680 | 198 / 58,311 |
+
+</details>
 
 <!-- /bench:native -->
 
