@@ -52,9 +52,8 @@ whole_grants(abc::__arena &owner)
 }
 
 void
-large_grant(abc::__arena &owner)
+large_grant(abc::__arena &owner, usize size)
 {
-  constexpr usize size = 65'000'000;
   auto *p = abc::alloc(size);
   require(p && abc::query_size(p) >= size);
   for ( usize i = 0; i < size; ++i ) p[i] = byte(i ^ (i >> 12));
@@ -153,7 +152,8 @@ main()
   for ( auto p : small ) require(!abc::is_present(p));
   concurrent_releases(*owner);
   whole_grants(*owner);
-  large_grant(*owner);
+  large_grant(*owner, 65'000'000);
+  large_grant(*owner, 128'000'000);
   auto *p = abc::alloc(97);
   p[96] = 91;
   const auto failed = abc::resize_chunk({ p, 97 }, ~usize{}, 97);

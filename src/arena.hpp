@@ -70,6 +70,7 @@ private:
     return parked_count[r.rank] == 256;
 #endif
   }
+
   u16 parked_count[__fib_rank_count]{};
   __fib_run *active[class_count]{}, *vacant[class_count]{};
   __fib_run *parked[__fib_rank_count]{}, *quarantined[__fib_rank_count]{};
@@ -559,8 +560,7 @@ private:
   [[gnu::always_inline]] bool
   cache_slot(byte *p, __fib_run &r, unsigned slot) noexcept
   {
-    if ( r.set(slot, false) )
-      purge(*r.window);
+    if ( r.set(slot, false) ) purge(*r.window);
     // A rotating set of equal-sized objects can use the same fast path as a single object.
     else if ( !ABC_FIB_CACHE_LIMITS && r.magazine == last_magazine && !hot.available && !r.trim ) [[unlikely]]
       hot.bind(p, r, slot, __fib_classes_by_size.requests[r.cls - 1], true);
@@ -702,6 +702,10 @@ private:
   dedicated(usize size) noexcept
   {
     const auto index = bin(size);
+    if constexpr ( hot_enabled && __default_multithread_safe ) {
+      // A shallow inbox needs only one pop. Draining two same-bin frees would evict the first mapping.
+      if ( !direct_cache[index] && (inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed)) ) drain_inbox<2>();
+    }
     auto *d = direct_cache[index];
     if ( d ) {
       direct_cache[index] = nullptr;

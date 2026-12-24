@@ -40,6 +40,19 @@ idle()
 }
 
 bool
+direct_reuse()
+{
+  abc::__arena owner;
+  constexpr usize size = 1u << 20;
+  auto *a = owner.push(size).ptr;
+  auto *b = owner.push(size).ptr;
+  if ( !a || !b || a == b ) return false;
+  if ( !owner.__remote_push(a, 0) || !owner.__remote_push(b, 0) ) return false;
+  if ( owner.push(size).ptr != a || owner.push(size).ptr != b || owner.__remote_drain() ) return false;
+  return owner.pop(a) && owner.pop(b);
+}
+
+bool
 backlog(unsigned posts)
 {
   abc::__arena owner;
@@ -69,4 +82,5 @@ main()
   if constexpr ( abc::__fib_pointer_inbox && abc::__fib_inbox_size >= 32 )
     if ( !backlog(0) || !backlog(2) || !backlog(8) ) return 5;
   if ( !idle() ) return 6;
+  if ( !direct_reuse() ) return 7;
 }
