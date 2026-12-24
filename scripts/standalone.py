@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "fibmalloc"
 DEFAULT = ROOT / ".build/standalone"
-MICRON = "4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121"
+MICRON = "365ab8b452939a9e04c5a804eca9885c61e275dd"
 MICRON_URL = "https://github.com/rfgplk/micron.cpp.git"
 
 

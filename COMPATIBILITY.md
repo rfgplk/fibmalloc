@@ -2,7 +2,7 @@
 
 Fibmalloc implements the public ABC allocation interface. Its physical allocation units, recovery rules, inspection format and provisioning model differ. Replace the allocator as a unit and rebuild every translation unit that emits inline C++ code. A pointer belongs to the provider that created it. Do not mix allocators in one process or carry live heaps across the replacement.
 
-The [prepared integration tree](scripts/prepare.py) uses a clean export of [micron 1.11](https://github.com/rfgplk/micron.cpp/tree/4db7f6d3d4315a66c47e5a6dc6b9cf1a7ec12121) at `4db7f6d3`. The [ABI check](src/version.hpp) requires ABI 9. Measurements and the C linkage comparison use standalone abcmalloc `08b137fa`.
+The [prepared integration tree](scripts/prepare.py) uses a clean export of [micron 1.11](https://github.com/rfgplk/micron.cpp/tree/365ab8b452939a9e04c5a804eca9885c61e275dd) at `365ab8b4`. The [ABI check](src/version.hpp) requires ABI 9. Measurements and the C linkage comparison use standalone abcmalloc `08b137fa`.
 
 Micron's `__heap_range` uses `within` for provenance and `query_size` for an exact base. For interior pointers it checks both endpoints. A successful endpoint check alone cannot establish that both addresses belong to the same live grant.
 
