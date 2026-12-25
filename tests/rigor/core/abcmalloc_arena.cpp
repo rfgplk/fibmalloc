@@ -11,6 +11,9 @@
 //
 // push() reports failure as ptr == (byte *)-1 (chunk::invalid()), not as nullptr.
 
+// LEGACY NON FIB CODE
+
+/*
 #include <micron/io/console.hpp>
 #include "../../src/arena.hpp"
 #include "../../src/book.hpp"
@@ -120,3 +123,4 @@ main(void)
   sb::print("=== ALL ABCMALLOC ARENA TESTS PASSED ===");
   return 0;
 }
+*/

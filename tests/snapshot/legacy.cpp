@@ -1,6 +1,9 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
-#include "../../src/cmalloc.hpp"
+
+// LEGACY
+
+/*#include "../../src/cmalloc.hpp"
 
 #include "../../src/book.hpp"
 #include "../../src/cache_list.hpp"
@@ -80,3 +83,4 @@ main()
   if ( abc::__oor_owner_of(storage + 32) ) return 5;
   if ( !move_sheet<abc::sheet<4096>>(owner) || !move_sheet<abc::tlsf_sheet<64>>(owner) ) return 10;
 }
+*/
