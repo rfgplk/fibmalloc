@@ -28,7 +28,7 @@ audit()
   tree.mask = 0;
   ++r.used;
   // a foreign sweep cannot repair an idle arena
-  std::thread observer([] { (void)doctor::fsck(); });
+  std::thread observer([] { static_cast<void>(doctor::fsck()); });
   observer.join();
   if ( tree.mask || r.used != 3 || tree.links[id].next != id ) return 3;
   // an ambiguous slot partition must block every structural write
