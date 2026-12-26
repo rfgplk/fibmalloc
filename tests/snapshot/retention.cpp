@@ -39,7 +39,12 @@ main()
         return;
       }
       held[n++] = p;
-      auto *w = static_cast<abc::__fib_window *>(abc::__fib_lookup(p));
+      auto *region = abc::__fib_lookup(p);
+      if ( !region || region->direct ) {
+        result = 2;
+        return;
+      }
+      auto *w = static_cast<abc::__fib_window *>(region);
       if ( n == 1 && w->layout != 0 ) {
         result = 2;
         return;
@@ -49,7 +54,7 @@ main()
       bool known = false;
       for ( unsigned i = 0; i < found; ++i ) known |= backing[i] == w->base;
       if ( known ) continue;
-      if ( found >= allowed || w->bytes != full || !resident(w->base + full - abc::__fib_unit) ) {
+      if ( found == allowed || w->bytes != full || !resident(w->base + full - abc::__fib_unit) ) {
         result = 3;
         return;
       }

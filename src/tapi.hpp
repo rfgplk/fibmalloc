@@ -235,7 +235,7 @@ __current_arena(void) noexcept
   a = __claim_arena_slow();
   if ( !a ) return nullptr;
   if constexpr ( __default_multithread_safe )
-    (void)&__arena_releaser_tls;      // WARNING: registering the destructor can itself allocate
+    static_cast<void>(&__arena_releaser_tls);      // WARNING: registering the destructor can itself allocate
   return a;
 }
 
@@ -307,7 +307,7 @@ __route_retire(byte *p) noexcept
 __query_arena(const void *p) noexcept
 {
   if constexpr ( !__default_multithread_safe ) {
-    (void)p;
+    static_cast<void>(p);
     return __current_arena();
   } else {
     __arena *owner = __owner_of(p);
@@ -343,7 +343,7 @@ warmup() noexcept
 extern "C" [[gnu::used, gnu::retain]] inline void
 __boot_abcmalloc(void) noexcept
 {
-  (void)warmup();
+  static_cast<void>(warmup());
 }
 
 };      // namespace abc

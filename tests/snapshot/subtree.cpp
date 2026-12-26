@@ -24,8 +24,8 @@ main()
       if ( w.tree.state[r.node] != abc::__fib_tree::occupied ) return 4;
       ++runs;
       pages += abc::__fib_topology.sizes[shape.rank];
-      for ( unsigned i = 0; i < abc::__fib_topology.sizes[shape.rank]; ++i )
-        if ( w.start[shape.start + i] != shape.start + 1 ) return 5;
+      for ( unsigned j = 0; j < abc::__fib_topology.sizes[shape.rank]; ++j )
+        if ( w.start[shape.start + j] != shape.start + 1 ) return 5;
     }
   if ( pages != w.pages_in_use || runs != w.runs_in_use ) return 6;
   if ( arena.__remote_drain() != 1 || arena.present(reinterpret_cast<addr_t *>(anchor)) ) return 7;

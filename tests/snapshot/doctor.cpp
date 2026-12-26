@@ -13,12 +13,15 @@ audit()
 {
   byte *p = alloc(41), *q = alloc(41), *page = alloc(8192), *large = alloc(1 << 20);
   if ( !p || !q || !page || !large || doctor::fsck() ) return 1;
-  auto &w = *static_cast<__fib_window *>(__fib_lookup(p));
+  auto *region = __fib_lookup(p);
+  if ( !region || region->direct ) return 1;
+  auto &w = *static_cast<__fib_window *>(region);
   const usize index = (p - w.base) / __fib_unit;
+  if ( !w.start[index] ) return 1;
   auto &r = w.runs[w.start[index] - 1];
   auto &tree = w.tree;
-  const auto rank = micron::countr_zero(tree.mask);
   if ( !tree.mask || !r.node || r.used != 2 ) return 2;
+  const auto rank = micron::countr_zero(tree.mask);
   const u16 id = tree.heads[rank], mask = tree.mask;
   const auto saved = tree.links[id];
   tree.links[id].next = id;

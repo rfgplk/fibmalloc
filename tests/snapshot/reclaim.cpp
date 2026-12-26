@@ -23,8 +23,12 @@ main()
   abc::__arena arena;
   auto anchor = arena.push(32);
   if ( !anchor.ptr ) return 1;
-  auto *w = static_cast<abc::__fib_window *>(abc::__fib_lookup(anchor.ptr));
-  auto &anchor_run = w->runs[w->start[usize(anchor.ptr - w->base) / abc::__fib_unit] - 1];
+  auto *region = abc::__fib_lookup(anchor.ptr);
+  if ( !region || region->direct ) return 1;
+  auto *w = static_cast<abc::__fib_window *>(region);
+  const auto first = w->start[static_cast<usize>(anchor.ptr - w->base) / abc::__fib_unit];
+  if ( !first ) return 1;
+  auto &anchor_run = w->runs[first - 1];
   const usize largest = usize(abc::__fib_topology.sizes[abc::__fib_layouts[w->layout].max_rank]) * abc::__fib_unit;
   const usize request = micron::min(largest, abc::__fib_direct_limit);
   const unsigned rank = abc::__fib_ranks.entries[(request + abc::__fib_unit - 1) / abc::__fib_unit];

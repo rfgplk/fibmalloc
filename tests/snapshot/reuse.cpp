@@ -10,9 +10,9 @@ check_slots()
   static byte storage[abc::__fib_window_bytes + 2];
   abc::__fib_run run{};
   run.address = storage + 1;
-  for ( unsigned stride = 32; stride <= 4096 + 64; stride += 32 ) {
+  for ( u16 stride = 32; stride <= 4096 + 64; stride += 32 ) {
     run.stride = stride;
-    run.slots = micron::min(usize{ 128 }, abc::__fib_window_bytes / stride);
+    run.slots = static_cast<u16>(micron::min(usize{ 128 }, abc::__fib_window_bytes / stride));
     run.multiplier = abc::__fib_slot_multiplier(stride);
     const unsigned end = stride * run.slots;
     if ( run.index(storage) != -1 || run.index(run.address + end) != -1 ) return false;

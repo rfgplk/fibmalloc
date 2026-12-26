@@ -13,8 +13,11 @@ main()
     p[0] = byte(i);
     p[31] = byte(~i);
     if ( !i ) {
-      auto *w = static_cast<abc::__fib_window *>(abc::__fib_lookup(p));
-      const auto page = usize(p - w->base) / abc::__fib_unit;
+      auto *region = abc::__fib_lookup(p);
+      if ( !region || region->direct ) return 2;
+      auto *w = static_cast<abc::__fib_window *>(region);
+      const auto page = static_cast<usize>(p - w->base) / abc::__fib_unit;
+      if ( !w->start[page] ) return 2;
       auto &r = w->runs[w->start[page] - 1];
       constexpr bool cached = abc::__default_per_class_free_cache;
       if ( r.slots != 128 || !r.has(0) || r.used != (cached ? 64 : 1) || r.vacant_bits[0] != (cached ? 0 : ~u64{ 1 }) ) return 2;

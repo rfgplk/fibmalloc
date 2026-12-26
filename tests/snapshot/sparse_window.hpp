@@ -1,7 +1,7 @@
 // Distributed under the MIT License.
 // See LICENSE for details.
 #pragma once
-#include <cmalloc.hpp>
+#include "../../src/cmalloc.hpp"
 
 namespace fib_test
 {
@@ -33,8 +33,10 @@ struct sparse_window {
       if ( home ) remove_other_windows();
       auto *p = arena.push(size).ptr;
       if ( !p || count == abc::__fib_units ) return false;
-      if ( !home ) home = static_cast<abc::__fib_window *>(abc::__fib_lookup(p));
-      if ( abc::__fib_lookup(p) != home ) return false;
+      auto *region = abc::__fib_lookup(p);
+      if ( !region || region->direct ) return false;
+      if ( !home ) home = static_cast<abc::__fib_window *>(region);
+      if ( region != home ) return false;
       blocks[count++] = p;
       if ( !anchor || p > anchor ) {
         quarantine = anchor;
