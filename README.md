@@ -23,28 +23,28 @@
 
 <!-- bench:processor -->
 
-**Intel Core i7-5960X** · **p50 and p99.9 in nanoseconds** · Expand each comparison for [CPU core cycles per pair](#benchmark-results).
+**Intel Core i7-5960X** · **p50 and p99.9 in nanoseconds** · Expand each warm comparison for [CPU core cycles per pair](#benchmark-results).
 
 <!-- /bench:processor -->
 
-Each pair frees one object and allocates its replacement. **p50** is the median. About one pair in 1,000 takes longer than **p99.9**. Bright green marks the lowest latency in each column. Mixed requests range from 1 to 512 bytes.
+Each warm pair frees one object and allocates its replacement. **p50** is the median. About one pair in 1,000 takes longer than **p99.9**. Bold numbers on green mark the lowest value in each column before rounding. Mixed requests range from 1 to 512 bytes.
 
-The **64 KiB** test requests 65,536 bytes. The **65 MB** and **128 MB** tests request 65,000,000 and 128,000,000 bytes. Both keep one object per worker. The other tests keep 256. Timed pairs touch the first byte. The [allocation tests](tests/snapshot/workers.cpp) write and verify every byte at all three sizes.
+The **64 KiB** test requests 65,536 bytes. The **65 MB** and **128 MB** tests request 65,000,000 and 128,000,000 bytes. Both keep one object per worker. The other warm tests keep 256. Timed pairs touch the first byte. The [allocation tests](tests/snapshot/workers.cpp) write and verify every byte at all three sizes.
 
-##### Single Threaded (with locking)
+##### Single thread, locking on
 
 The main thread runs the test. Fibmalloc and abcmalloc use their thread-safe builds. The other allocators use their standard settings.
 
 <!-- bench:locked -->
 
-At **32 B**, fibmalloc averages **184.7 core cycles** per pair and abcmalloc averages 226.2. Reusing a **128 MB** mapping takes **41 ns** at p50 and **77 ns** at p99.9 with fibmalloc.
+At **32 B**, fibmalloc averages **156.5 core cycles** per pair and abcmalloc averages 200.7. Reusing a **128 MB** mapping takes **31 ns** at p50 and **70 ns** at p99.9 with fibmalloc.
 
-![Single Threaded (with locking) · p50 and p99.9 latency in nanoseconds](benches/charts/single.svg)
+![Single thread, locking on · p50 and p99.9 latency in nanoseconds](benches/charts/single.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Single Threaded (with locking) · user-mode CPU core cycles per pair](benches/charts/single-cycles.svg)
+![Single thread, locking on · CPU core cycles per pair](benches/charts/single-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/single.bbench)
 
@@ -52,20 +52,20 @@ At **32 B**, fibmalloc averages **184.7 core cycles** per pair and abcmalloc ave
 
 <!-- /bench:locked -->
 
-##### Single Threaded (locking OFF)
+##### Single thread, locking off
 
 These two allocators support a single-threaded configuration in the [runner](scripts/bench.py). [Fibmalloc](#single-threaded-builds) compiles out its allocator locks. Abcmalloc skips the owner lookup on free but still locks its virtual address tables during growth.
 
 <!-- bench:unlocked -->
 
-For **mixed sizes**, fibmalloc measures **32 ns** at p50 and **108 ns** at p99.9.
+For **mixed sizes**, fibmalloc measures **26 ns** at p50 and **72 ns** at p99.9.
 
-![Single Threaded (locking OFF) · p50 and p99.9 latency in nanoseconds](benches/charts/single-no-locks.svg)
+![Single thread, locking off · p50 and p99.9 latency in nanoseconds](benches/charts/single-no-locks.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Single Threaded (locking OFF) · user-mode CPU core cycles per pair](benches/charts/single-no-locks-cycles.svg)
+![Single thread, locking off · CPU core cycles per pair](benches/charts/single-no-locks-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/single.bbench)
 
@@ -73,20 +73,20 @@ For **mixed sizes**, fibmalloc measures **32 ns** at p50 and **108 ns** at p99.9
 
 <!-- /bench:unlocked -->
 
-##### Two Worker
+##### 2 threads
 
 Each worker frees its own objects in the **local** tests. In the **cross-thread** tests, the two workers exchange batches and free each other's objects.
 
 <!-- bench:two -->
 
-For **4 KiB cross-thread pairs**, p99.9 is **3,917 ns** with fibmalloc, 33,708 ns with abcmalloc and 16,079 ns with snmalloc.
+For **4 KiB cross-thread pairs**, p99.9 is **493 ns** with fibmalloc, 22,443 ns with abcmalloc and 8,524 ns with snmalloc.
 
-![Two Worker · p50 and p99.9 latency in nanoseconds](benches/charts/workers-2.svg)
+![2 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-2.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Two Worker · user-mode CPU core cycles per pair](benches/charts/workers-2-cycles.svg)
+![2 threads · CPU core cycles per pair](benches/charts/workers-2-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-2.bbench)
 
@@ -94,26 +94,68 @@ For **4 KiB cross-thread pairs**, p99.9 is **3,917 ns** with fibmalloc, 33,708 n
 
 <!-- /bench:two -->
 
-##### 8 Worker
+##### 8 threads
 
 Each worker passes its batch to the next worker in a ring during the cross-thread tests. The eight workers run on distinct logical CPUs under a **shared two-core CPU quota**. Scheduling delays can affect tail latency.
 
 <!-- bench:eight -->
 
-For **32 B cross-thread pairs**, p99.9 is **1,127 ns** with fibmalloc, 19,000 ns with abcmalloc and 1,698 ns with snmalloc.
+For **32 B cross-thread pairs**, p99.9 is **483 ns** with fibmalloc, 12,981 ns with abcmalloc and 497 ns with snmalloc.
 
-![8 Worker · p50 and p99.9 latency in nanoseconds](benches/charts/workers-8.svg)
+![8 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-8.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![8 Worker · user-mode CPU core cycles per pair](benches/charts/workers-8-cycles.svg)
+![8 threads · CPU core cycles per pair](benches/charts/workers-8-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-8.bbench)
 
 </details>
 
 <!-- /bench:eight -->
+
+##### 16 threads
+
+The same local and ring tests run on 16 distinct logical CPUs. These workers share the same two-core quota as the smaller groups. The results include scheduling delays and contention between hardware threads on the same core.
+
+<!-- bench:sixteen -->
+
+For **32 B cross-thread pairs**, p99.9 is **1,007 ns** with fibmalloc, 15,855 ns with abcmalloc and 1,629 ns with snmalloc.
+
+![16 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-16.svg)
+
+<details>
+<summary>CPU core cycles per pair</summary>
+
+![16 threads · CPU core cycles per pair](benches/charts/workers-16-cycles.svg)
+
+[TSC reference cycles, core cycles and memory use](benches/results/workers-16.bbench)
+
+</details>
+
+<!-- /bench:sixteen -->
+
+##### 8 threads, serial/bulk
+
+Each worker allocates and touches **128 MiB** in 4 KiB blocks. All eight reach a barrier with **1 GiB live**. They then free their own blocks in four consecutive batches of **256 MiB** across the process. Each batch must finish before the next starts. The [timing procedure](#serialbulk-measurements) explains which costs are included.
+
+<!-- bench:bulk -->
+
+Fibmalloc filled **1 GiB in 286.1 ms**. The four releases took **187.9 ms** in total. Median RSS went from **1,131 MiB** after filling to **110 MiB** after the last release, before the workers exited.
+
+![8 threads, serial/bulk · Fill and release times, latency and core cycles per free](benches/charts/serial-bulk.svg)
+
+<details>
+<summary>Resident memory after each 256 MiB release</summary>
+
+![8 threads, serial/bulk · Resident memory after each 256 MiB release](benches/charts/serial-bulk-memory.svg)
+
+[TSC reference cycles, core cycles and memory use](benches/results/serial-bulk.bbench)
+
+</details>
+
+<!-- /bench:bulk -->
 
 These are medians over seven rounds. The default fibmalloc worker starts with a 64 KiB window. The [16 MiB build](benches/bench_provision.hpp) provisions 16 MiB per worker and prepares at least 32 slots in every small size class during startup.
 
@@ -447,6 +489,8 @@ scripts/guarded.sh python3 scripts/run_benches.py tree tiny32 page4k
 scripts/guarded.sh --small python3 scripts/run_vs.py single --allocator abc --save single-comparison
 scripts/guarded.sh --small python3 scripts/run_vs.py threads --workers 2 --allocator abc --save worker-comparison
 scripts/guarded.sh --small python3 scripts/run_vs.py threads --workers 8 --allocator abc --save eight-comparison
+scripts/guarded.sh python3 scripts/run_vs.py threads --workers 16 --samples 65536 --include-hpc --save sixteen-comparison
+scripts/guarded.sh python3 scripts/run_vs.py serial-bulk --include-hpc --save bulk-comparison
 scripts/guarded.sh --small python3 scripts/run_vs.py threads --freestanding --allocator abc --save native-comparison
 scripts/guarded.sh python3 scripts/run_vs.py tiny32 page4k --allocator abc --allocator rpmalloc
 scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --case 4096 --save small-pages
@@ -460,7 +504,8 @@ With no names, the runners cover the regular groups below. Use `--quick` to try 
 | `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
 | `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
 | `single` (opt-in) | Runs on the main thread with locking enabled and disabled. Select `solo-32`, `solo-mixed`, `solo-4k`, `solo-64k`, `solo-65m` or `solo-128m` with `--thread-trace`. |
-| `threads` (opt-in) | Use `--workers 2` or `--workers 8` for local frees and cross-thread swaps. Without a count, it runs the original one- and two-worker traces. Each worker needs a distinct logical CPU. `--cpu` and `--other-cpu` select the first two. The runner prefers separate cores for the rest. |
+| `threads` (opt-in) | Use `--workers 2`, `--workers 8` or `--workers 16` for local frees and cross-thread swaps. Without a count, it runs the original one- and two-worker traces. Each worker needs a distinct logical CPU. `--cpu` and `--other-cpu` select the first two. The runner prefers separate cores for the rest. |
+| `serial-bulk` (opt-in) | Eight hosted workers allocate 1 GiB, then release 256 MiB at a time. Equivalent to `threads --workers 8 --thread-trace serial-bulk`. The live set stays fixed with `--quick`, which runs one round. |
 | `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
 | `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
 | `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
@@ -468,6 +513,8 @@ With no names, the runners cover the regular groups below. Use `--quick` to try 
 Use `--list` to see the traces for each worker count. Repeat `--thread-trace` to restrict the run. The sample count must divide evenly among workers. Use `--large-samples` to cap the sample count for 65 MB and 128 MB. The comparison uses 4,096 pairs per size. Add `--include-hpc` to run the default and 16 MiB configurations together.
 
 The `bench_single`, `bench_threads` and `bench_eight` Ninja targets and their variants use `scripts/guarded.sh --small`. This profile limits the job to 768 MiB. It starts or resumes with 2 GiB available on the host, pauses below 1,792 MiB and stops below 1,536 MiB. Repeat any timing run interrupted by a pause.
+
+Use `ninja bench_sixteen` or `ninja bench_serial_bulk` for fibmalloc alone. Add the `_vs` suffix to compare all available providers. These targets use the standard guard because the 16-worker exchanges and the 1 GiB fill can exceed the small profile's memory limit.
 
 On amd64, `threads --freestanding` links the driver with micron startup and uses `micron::auto_thread`, TLS and `micron::barrier`. The runner checks the ELF file for a dynamic loader and shared dependencies. The same loop, counters, sample sizes and output tables work in both modes. Keep these runs separate because barrier and thread costs differ. For a freestanding comparison use `--allocator abc` or pass a static build of the same driver with `--exe`. Preloaded libraries require the hosted driver.
 
@@ -481,14 +528,14 @@ The [hardware counters](benches/hardware_counters.hpp) measured **user-mode CPU 
 
 | Workload | Search on (default) | Search off |
 | --- | ---: | ---: |
-| 32 B | 31.84 | 32.10 |
-| Mixed, 112 allocations | 32.34 | 33.58 |
-| 128 B with a 160 B run available | 52.13 | 42.21 |
-| Mixed, 512 allocations | 44.62 | 45.80 |
+| 32 B | 31.76 | 30.72 |
+| Mixed, 112 allocations | 32.47 | 31.76 |
+| 128 B with a 160 B run available | 51.59 | 40.09 |
+| Mixed, 512 allocations | 43.86 | 44.36 |
 
 <!-- /bench:bitmap -->
 
-Run `ninja bench_bitmap` on Linux with access to user-space hardware performance counters. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The compiler stack reports and disassembly are in `bin/bitmap/`.
+Run `ninja bench_bitmap` on Linux with access to user-space hardware performance counters. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The default compiler writes stack reports and disassembly to `bin/bitmap/`. With `--chef`, the probe writes disassembly only.
 
 ###### Comparison providers
 
@@ -512,7 +559,9 @@ Each matched block rotates provider order. Warm runs that include abcmalloc save
 python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
 ```
 
-###### Optional Duck builds
+###### Optional Chef and Duck builds
+
+On a shared host with `chefd` running, add `--chef` to queue driver builds and wait for each result. Both Python runners and the full comparison refresh accept this option. Use `chef stats` to monitor the queue. The original legacy suite and provisioned freestanding builds need their own compiler flags.
 
 **Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/365ab8b452939a9e04c5a804eca9885c61e275dd/tools/src). Follow the build instructions in micron.cpp and put `duck` on your PATH. Add `--duck` to either Python runner to build selected drivers with the matching manifest. The `single` group and `--freestanding` use the runner’s compiler commands directly. External allocator libraries still use their own build tools.
 
@@ -534,7 +583,7 @@ Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckf
 
 ##### Benchmark results
 
-The [driver](benches/fib_threads.cpp) fills 256 slots per worker and runs 8,192 warmup pairs per worker for sizes through 64 KiB. It measures 1,000,000 pairs on the main thread or splits 65,536 pairs evenly among two or eight workers. Each pair checks the old object's first byte, frees the object, allocates a replacement and writes its first byte.
+The [driver](benches/fib_threads.cpp) fills 256 slots per worker and runs 8,192 warmup pairs per worker for sizes through 64 KiB. It measures 1,000,000 pairs on the main thread or splits 65,536 pairs evenly among 2, 8 or 16 workers. Each pair checks the old object's first byte, frees the object, allocates a replacement and writes its first byte.
 
 For **65 MB** and **128 MB**, each worker fills one slot and runs 32 warmup pairs. The process measures 4,096 pairs per size. Cross-thread workers exchange one pointer at each barrier. Fibmalloc can reuse one [dedicated mapping](#dedicated-mappings) per size bin. A warm pair can therefore avoid both a system call and a page fault. With 4,096 samples, the fifth slowest pair determines p99.9.
 
@@ -544,112 +593,176 @@ The [hardware counters](benches/hardware_counters.hpp) count **user-mode CPU cor
 
 The driver merges each process's latency histograms before computing p50 and p99.9. The charts show the median of each percentile over seven processes. The runner converts ticks to nanoseconds using the median of five measurements against `CLOCK_MONOTONIC_RAW` and rounds to the nearest nanosecond for display. For latencies above 65,535 ticks (about 22 µs here), the histogram reports the upper edge of each bin. The per-pair timers exclude batch barriers and the final drain of cross-thread frees.
 
+###### Serial/bulk measurements
+
+Each worker fills 32,768 blocks without warmup, writing the first and last byte of each block. The fill time includes first writes and excludes worker boot. Each release covers 8,192 blocks per worker. The driver checks the last byte, then times the first-byte check and free. It collects **262,144 free latencies** per process. CPU time and core cycles cover the release loops, including the checks and histogram updates.
+
+Each phase runs from the earliest worker start to the latest finish. **All four** is the median of the four release times summed within each process. The individual column medians can add up to a different total.
+
+Workers pause between phases for an RSS reading outside the timers. The 0 MiB column includes memory retained by live workers. The driver reads RSS again after the workers exit. Peak RSS is the largest of these observations and Linux’s final `VmHWM` reading, which can fall slightly below an earlier snapshot. The [individual rounds](benches/results/serial-bulk.json) preserve that reading as `hwm_kib`. [Phase times and RSS](benches/results/serial-bulk.bbench)
+
 ###### Latency ratios
 
-Each cell gives **p50 / p99.9** for default fibmalloc divided by the peer in that row. **0.80×** means fibmalloc took 20% less time, **1.00×** means equal time and **1.20×** means 20% more. Each ratio is the median of seven ratios computed within rounds that used the same seed. Dividing the rounded times in the [comparison](#comparison) can give a different result.
+Warm pair cells show **p50** above p99.9 for default fibmalloc divided by the peer in that row. Serial/bulk compares individual frees. **0.80×** means fibmalloc took 20% less time, **1.00×** means equal time and **1.20×** means 20% more. Each ratio is the median of seven ratios computed within rounds that used the same seed. Dividing the rounded times in the [comparison](#comparison) can give a different result.
 
 <!-- bench:ratios -->
 
 <details open>
-<summary>Single Threaded (with locking)</summary>
+<summary>Single thread, locking on</summary>
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.00× / 0.88× | 0.74× / 0.69× | 0.82× / 0.76× | 0.98× / 0.99× | 1.02× / 1.03× | 0.98× / 0.96× |
-| abcmalloc | 0.71× / 0.58× | 0.67× / 0.56× | 0.66× / 0.78× | 0.73× / 0.77× | 0.011× / 0.000052× | 0.011× / 0.000063× |
-| gperftools TCMalloc | 1.12× / 1.21× | 1.25× / 0.98× | 1.17× / 1.00× | 1.34× / 1.25× | 0.27× / 0.017× | 0.26× / 0.013× |
-| Google TCMalloc | 0.91× / 0.71× | 1.03× / 0.51× | 1.08× / 0.074× | 1.23× / 0.21× | 0.029× / 0.0076× | 0.028× / 0.0060× |
-| snmalloc | 1.25× / 0.98× | 1.17× / 0.52× | 1.00× / 1.15× | 1.23× / 1.28× | 0.0036× / 0.000070× | 0.0018× / 0.00022× |
-| rpmalloc | 1.12× / 1.44× | 1.29× / 1.08× | 1.19× / 0.54× | 1.55× / 1.28× | 0.28× / 0.46× | 0.26× / 0.36× |
-| jemalloc | 1.11× / 0.40× | 1.25× / 0.20× | 1.24× / 0.68× | 0.13× / 0.22× | 0.0070× / 0.00013× | 0.0068× / 0.000087× |
-| mimalloc | 0.77× / 0.78× | 1.30× / 0.72× | 0.63× / 0.82× | 0.88× / 1.03× | 0.010× / 0.0021× | 0.0055× / 0.000065× |
-| glibc | 1.15× / 1.19× | 1.25× / 0.64× | 0.93× / 0.96× | 1.07× / 1.17× | 0.0048× / 0.000045× | 0.0048× / 0.00011× |
-| oneTBB | 0.57× / 0.60× | 0.56× / 0.49× | 0.50× / 0.48× | 0.60× / 0.81× | 0.22× / 0.036× | 0.0028× / 0.000066× |
-| libumem | 0.55× / 0.57× | 0.59× / 0.69× | 0.70× / 0.68× | 0.18× / 0.42× | 0.0041× / 0.000066× | 0.0037× / 0.00014× |
+| fibmalloc, 16 MiB | **1.00×**<br>0.96× | **0.73×**<br>0.75× | **0.88×**<br>0.86× | **1.00×**<br>0.98× | **1.00×**<br>1.17× | **1.00×**<br>1.44× |
+| abcmalloc | **0.77×**<br>0.93× | **0.73×**<br>0.55× | **0.73×**<br>0.66× | **0.80×**<br>0.72× | **0.010×**<br>0.00086× | **0.011×**<br>0.00071× |
+| gperftools TCMalloc | **1.11×**<br>1.46× | **1.23×**<br>1.33× | **1.13×**<br>1.15× | **1.12×**<br>1.20× | **0.30×**<br>0.017× | **0.33×**<br>0.014× |
+| Google TCMalloc | **0.91×**<br>1.29× | **0.96×**<br>0.47× | **1.07×**<br>0.10× | **1.19×**<br>0.16× | **0.029×**<br>0.014× | **0.030×**<br>0.020× |
+| snmalloc | **1.25×**<br>1.02× | **1.29×**<br>1.21× | **0.98×**<br>1.04× | **1.15×**<br>1.08× | **0.0038×**<br>0.0030× | **0.0021×**<br>0.0024× |
+| rpmalloc | **1.11×**<br>1.53× | **1.17×**<br>1.27× | **1.13×**<br>0.52× | **1.41×**<br>1.35× | **0.34×**<br>0.35× | **0.35×**<br>0.55× |
+| jemalloc | **1.00×**<br>0.61× | **1.17×**<br>0.24× | **1.16×**<br>0.62× | **0.18×**<br>0.17× | **0.0072×**<br>0.0036× | **0.0072×**<br>0.0039× |
+| mimalloc | **0.80×**<br>0.76× | **1.23×**<br>0.99× | **0.76×**<br>0.75× | **0.93×**<br>0.72× | **0.0080×**<br>0.0050× | **0.0052×**<br>0.0048× |
+| glibc | **1.14×**<br>1.09× | **1.29×**<br>0.75× | **1.21×**<br>1.22× | **1.19×**<br>1.21× | **0.0051×**<br>0.00031× | **0.0048×**<br>0.00023× |
+| oneTBB | **0.56×**<br>0.66× | **0.64×**<br>0.58× | **0.60×**<br>0.48× | **0.57×**<br>0.64× | **0.21×**<br>0.035× | **0.0031×**<br>0.00031× |
+| libumem | **0.53×**<br>0.65× | **0.64×**<br>0.63× | **0.80×**<br>0.78× | **0.25×**<br>0.31× | **0.0041×**<br>0.00083× | **0.0038×**<br>0.0010× |
 
 </details>
 
 <details>
-<summary>Single Threaded (locking OFF)</summary>
+<summary>Single thread, locking off</summary>
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.04× / 0.92× | 0.74× / 0.70× | 0.85× / 0.95× | 1.00× / 0.99× | 1.03× / 0.96× | 1.03× / 1.04× |
-| abcmalloc | 0.84× / 0.93× | 0.73× / 0.70× | 0.68× / 0.81× | 0.76× / 0.75× | 0.0094× / 0.000028× | 0.0095× / 0.00012× |
+| fibmalloc, 16 MiB | **1.00×**<br>0.98× | **0.74×**<br>0.70× | **0.89×**<br>0.90× | **0.98×**<br>0.88× | **1.00×**<br>0.93× | **1.00×**<br>0.98× |
+| abcmalloc | **0.82×**<br>1.00× | **0.74×**<br>0.63× | **0.73×**<br>0.90× | **0.80×**<br>0.69× | **0.0098×**<br>0.00044× | **0.0097×**<br>0.00033× |
 
 </details>
 
 <details>
-<summary>Two Worker</summary>
+<summary>2 threads</summary>
 
 **Local frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.03× / 1.02× | 0.77× / 0.83× | 0.82× / 0.90× | 1.00× / 1.03× | 0.98× / 0.91× | 1.00× / 1.17× |
-| abcmalloc | 0.70× / 0.80× | 0.66× / 0.80× | 0.68× / 0.64× | 0.82× / 0.78× | 0.012× / 0.000034× | 0.012× / 0.000077× |
-| gperftools TCMalloc | 1.07× / 0.95× | 1.28× / 0.30× | 1.26× / 1.11× | 1.61× / 1.61× | 0.27× / 0.014× | 0.25× / 0.0091× |
-| Google TCMalloc | 0.88× / 0.92× | 1.03× / 0.46× | 1.13× / 0.12× | 1.31× / 0.19× | 0.028× / 0.0015× | 0.029× / 0.0010× |
-| snmalloc | 1.20× / 1.11× | 1.17× / 0.80× | 1.05× / 1.57× | 1.35× / 1.29× | 0.0032× / 0.000043× | 0.0017× / 0.00011× |
-| rpmalloc | 1.11× / 1.76× | 1.28× / 1.22× | 1.25× / 0.81× | 1.62× / 1.29× | 0.045× / 0.058× | 0.22× / 0.059× |
-| jemalloc | 1.07× / 0.42× | 1.28× / 0.32× | 1.29× / 0.94× | 0.13× / 0.19× | 0.0066× / 0.00016× | 0.0046× / 0.00015× |
-| mimalloc | 0.75× / 0.77× | 1.28× / 0.85× | 0.64× / 1.06× | 0.87× / 1.32× | 0.0098× / 0.00060× | 0.0058× / 0.00062× |
-| glibc | 1.11× / 1.27× | 1.28× / 0.97× | 0.70× / 0.94× | 0.83× / 1.18× | 0.0041× / 0.000041× | 0.0032× / 0.00010× |
-| oneTBB | 0.57× / 0.74× | 0.60× / 0.55× | 0.53× / 0.76× | 0.65× / 0.14× | 0.22× / 0.033× | 0.0028× / 0.000041× |
-| libumem | 0.54× / 0.62× | 0.56× / 0.32× | 0.73× / 0.71× | 0.19× / 0.45× | 0.0037× / 0.000029× | 0.0033× / 0.000044× |
+| fibmalloc, 16 MiB | **1.00×**<br>0.74× | **0.77×**<br>0.82× | **0.90×**<br>0.84× | **0.98×**<br>1.07× | **1.00×**<br>0.81× | **1.00×**<br>1.11× |
+| abcmalloc | **0.82×**<br>0.73× | **0.77×**<br>0.82× | **0.75×**<br>0.84× | **0.80×**<br>0.60× | **0.011×**<br>0.00060× | **0.011×**<br>0.00058× |
+| gperftools TCMalloc | **1.14×**<br>0.93× | **1.23×**<br>0.26× | **1.12×**<br>1.27× | **1.28×**<br>1.38× | **0.037×**<br>0.0049× | **0.078×**<br>0.0049× |
+| Google TCMalloc | **0.96×**<br>0.75× | **1.08×**<br>0.41× | **1.09×**<br>0.074× | **1.19×**<br>0.10× | **0.018×**<br>0.0058× | **0.017×**<br>0.0032× |
+| snmalloc | **1.21×**<br>1.02× | **1.33×**<br>1.32× | **1.03×**<br>1.36× | **1.19×**<br>1.09× | **0.0032×**<br>0.0033× | **0.0019×**<br>0.0014× |
+| rpmalloc | **1.14×**<br>1.48× | **1.23×**<br>1.47× | **1.09×**<br>0.49× | **1.42×**<br>1.02× | **0.035×**<br>0.014× | **0.034×**<br>0.012× |
+| jemalloc | **1.04×**<br>0.52× | **1.17×**<br>0.29× | **1.16×**<br>0.61× | **0.17×**<br>0.12× | **0.0040×**<br>0.00055× | **0.0039×**<br>0.00056× |
+| mimalloc | **0.80×**<br>0.69× | **1.29×**<br>1.36× | **0.75×**<br>0.93× | **0.88×**<br>1.16× | **0.0079×**<br>0.0018× | **0.0045×**<br>0.0016× |
+| glibc | **1.14×**<br>1.08× | **1.33×**<br>0.82× | **0.78×**<br>0.75× | **0.76×**<br>0.97× | **0.0028×**<br>0.00055× | **0.0014×**<br>0.00045× |
+| oneTBB | **0.73×**<br>0.73× | **0.66×**<br>0.73× | **0.69×**<br>0.66× | **0.55×**<br>0.091× | **0.16×**<br>0.022× | **0.00095×**<br>0.00039× |
+| libumem | **0.66×**<br>0.44× | **0.65×**<br>0.26× | **0.88×**<br>0.83× | **0.24×**<br>0.25× | **0.0012×**<br>0.00044× | **0.0012×**<br>0.00034× |
 
 **Cross-thread frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.02× / 0.95× | 0.94× / 0.92× | 1.03× / 6.22× | 1.11× / 16.03× | 0.99× / 0.93× | 0.99× / 1.06× |
-| abcmalloc | 0.87× / 0.032× | 1.00× / 0.022× | 0.94× / 0.12× | 0.12× / 0.094× | 0.036× / 0.072× | 0.035× / 0.044× |
-| gperftools TCMalloc | 1.64× / 1.47× | 1.20× / 0.53× | 1.82× / 17.06× | 2.15× / 45.09× | 0.51× / 1.56× | 0.46× / 1.12× |
-| Google TCMalloc | 1.32× / 0.94× | 1.28× / 0.51× | 1.44× / 0.83× | 1.68× / 6.13× | 0.077× / 0.68× | 0.066× / 0.66× |
-| snmalloc | 1.65× / 0.69× | 0.93× / 0.12× | 0.59× / 0.24× | 0.40× / 2.90× | 0.012× / 0.049× | 0.0067× / 0.021× |
-| rpmalloc | 1.70× / 1.59× | 1.04× / 1.11× | 1.33× / 0.30× | 1.47× / 1.38× | 0.66× / 20.92× | 0.65× / 8.80× |
-| jemalloc | 1.64× / 0.74× | 1.30× / 0.24× | 1.81× / 16.25× | 0.15× / 4.47× | 0.014× / 0.090× | 0.013× / 0.058× |
-| mimalloc | 1.26× / 0.20× | 0.82× / 0.25× | 1.03× / 0.32× | 1.15× / 0.79× | 0.0073× / 0.0069× | 0.0039× / 0.0044× |
-| glibc | 1.70× / 1.90× | 1.20× / 0.39× | 0.050× / 0.023× | 0.089× / 0.094× | 0.010× / 0.082× | 0.0081× / 0.023× |
-| oneTBB | 0.72× / 0.30× | 0.59× / 0.31× | 0.27× / 0.96× | 0.93× / 16.56× | 0.50× / 4.17× | 0.0049× / 0.012× |
-| libumem | 0.83× / 0.82× | 0.85× / 0.13× | 1.03× / 7.07× | 0.41× / 9.92× | 0.0053× / 0.014× | 0.0059× / 0.016× |
+| fibmalloc, 16 MiB | **1.02×**<br>0.93× | **1.00×**<br>0.84× | **0.85×**<br>1.15× | **1.03×**<br>0.91× | **0.99×**<br>0.97× | **1.00×**<br>0.96× |
+| abcmalloc | **1.49×**<br>0.021× | **1.00×**<br>0.018× | **0.90×**<br>0.022× | **0.21×**<br>0.0048× | **0.039×**<br>0.13× | **0.038×**<br>0.17× |
+| gperftools TCMalloc | **2.52×**<br>3.52× | **1.31×**<br>0.60× | **1.55×**<br>5.87× | **1.90×**<br>4.51× | **0.42×**<br>1.31× | **0.42×**<br>1.06× |
+| Google TCMalloc | **2.07×**<br>2.94× | **1.24×**<br>1.17× | **1.73×**<br>0.37× | **1.67×**<br>0.30× | **0.078×**<br>0.92× | **0.076×**<br>1.09× |
+| snmalloc | **2.29×**<br>1.10× | **1.24×**<br>0.10× | **0.72×**<br>0.055× | **0.28×**<br>0.15× | **0.013×**<br>0.42× | **0.0074×**<br>0.26× |
+| rpmalloc | **2.35×**<br>2.16× | **0.77×**<br>1.34× | **1.29×**<br>0.14× | **1.13×**<br>0.066× | **0.59×**<br>7.62× | **0.62×**<br>10.93× |
+| jemalloc | **2.39×**<br>3.00× | **1.31×**<br>0.27× | **1.56×**<br>4.36× | **0.087×**<br>0.067× | **0.017×**<br>0.11× | **0.017×**<br>0.33× |
+| mimalloc | **0.45×**<br>0.14× | **0.74×**<br>0.20× | **0.99×**<br>0.069× | **1.16×**<br>0.042× | **0.0068×**<br>0.011× | **0.0036×**<br>0.012× |
+| glibc | **2.62×**<br>2.83× | **1.26×**<br>0.26× | **0.15×**<br>0.0055× | **0.21×**<br>0.010× | **0.011×**<br>0.074× | **0.0082×**<br>0.12× |
+| oneTBB | **0.65×**<br>0.16× | **0.68×**<br>0.21× | **0.21×**<br>0.64× | **0.54×**<br>0.28× | **0.38×**<br>2.05× | **0.0046×**<br>0.075× |
+| libumem | **1.53×**<br>2.82× | **0.93×**<br>0.077× | **1.30×**<br>4.36× | **0.40×**<br>0.90× | **0.0054×**<br>0.073× | **0.0057×**<br>0.11× |
 
 </details>
 
 <details>
-<summary>8 Worker</summary>
+<summary>8 threads</summary>
 
 **Local frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.00× / 0.99× | 0.88× / 0.90× | 0.81× / 0.80× | 1.00× / 1.02× | 0.98× / 1.00× | 0.98× / 1.00× |
-| abcmalloc | 0.70× / 0.92× | 0.64× / 0.96× | 0.68× / 0.82× | 0.80× / 0.90× | 0.011× / 0.000094× | 0.011× / 0.000082× |
-| gperftools TCMalloc | 1.07× / 0.85× | 1.20× / 0.38× | 1.22× / 1.16× | 1.56× / 1.42× | 0.26× / 0.0035× | 0.26× / 0.046× |
-| Google TCMalloc | 0.88× / 1.08× | 1.03× / 0.74× | 1.13× / 0.24× | 1.31× / 0.25× | 0.027× / 0.00067× | 0.028× / 0.00075× |
-| snmalloc | 1.20× / 1.00× | 1.12× / 0.98× | 1.02× / 1.13× | 1.31× / 1.34× | 0.0025× / 0.00039× | 0.0016× / 0.00027× |
-| rpmalloc | 1.11× / 2.05× | 1.24× / 1.08× | 1.22× / 1.18× | 1.64× / 1.35× | 0.25× / 0.26× | 0.26× / 0.15× |
-| jemalloc | 1.07× / 0.88× | 1.24× / 0.52× | 1.26× / 1.13× | 0.13× / 0.25× | 0.0029× / 0.00030× | 0.0031× / 0.00016× |
-| mimalloc | 0.75× / 0.93× | 1.20× / 1.00× | 0.64× / 0.96× | 0.84× / 1.21× | 0.0094× / 0.037× | 0.0055× / 0.00049× |
-| glibc | 1.11× / 0.99× | 1.24× / 1.04× | 0.68× / 1.01× | 0.82× / 1.17× | 0.0043× / 0.00010× | 0.0030× / 0.000096× |
-| oneTBB | 0.57× / 0.73× | 0.57× / 0.85× | 0.52× / 0.79× | 0.63× / 0.19× | 0.22× / 0.11× | 0.0029× / 0.000078× |
-| libumem | 0.55× / 0.84× | 0.56× / 0.42× | 0.71× / 1.07× | 0.18× / 0.61× | 0.0038× / 0.000082× | 0.0037× / 0.000081× |
+| fibmalloc, 16 MiB | **1.00×**<br>1.01× | **0.90×**<br>0.88× | **0.80×**<br>0.82× | **1.07×**<br>1.35× | **0.98×**<br>0.93× | **1.00×**<br>1.02× |
+| abcmalloc | **0.78×**<br>0.97× | **0.71×**<br>0.96× | **0.65×**<br>0.90× | **0.87×**<br>1.39× | **0.011×**<br>0.000084× | **0.011×**<br>0.000087× |
+| gperftools TCMalloc | **1.12×**<br>1.03× | **1.25×**<br>0.29× | **1.24×**<br>1.12× | **1.64×**<br>1.62× | **0.022×**<br>0.0039× | **0.029×**<br>0.0022× |
+| Google TCMalloc | **0.91×**<br>1.00× | **1.06×**<br>0.55× | **1.13×**<br>0.19× | **1.31×**<br>0.035× | **0.0063×**<br>0.00088× | **0.0060×**<br>0.0012× |
+| snmalloc | **1.26×**<br>1.07× | **1.21×**<br>1.02× | **1.00×**<br>1.03× | **1.47×**<br>1.68× | **0.0022×**<br>0.00031× | **0.0014×**<br>0.00030× |
+| rpmalloc | **1.16×**<br>1.48× | **1.33×**<br>1.04× | **1.19×**<br>1.17× | **1.86×**<br>1.79× | **0.0055×**<br>0.00094× | **0.0061×**<br>0.00069× |
+| jemalloc | **1.07×**<br>0.91× | **1.29×**<br>0.38× | **1.24×**<br>1.12× | **0.15×**<br>0.31× | **0.0022×**<br>0.000084× | **0.0019×**<br>0.00018× |
+| mimalloc | **0.78×**<br>0.95× | **1.29×**<br>1.04× | **0.65×**<br>0.93× | **0.96×**<br>1.38× | **0.0084×**<br>0.0058× | **0.0049×**<br>0.0028× |
+| glibc | **1.14×**<br>1.02× | **1.30×**<br>1.04× | **0.69×**<br>1.18× | **0.88×**<br>1.41× | **0.0015×**<br>0.000050× | **0.0028×**<br>0.000064× |
+| oneTBB | **0.58×**<br>0.90× | **0.61×**<br>0.80× | **0.54×**<br>0.86× | **0.63×**<br>0.21× | **0.022×**<br>0.010× | **0.00064×**<br>0.000053× |
+| libumem | **0.57×**<br>0.83× | **0.58×**<br>0.35× | **0.73×**<br>1.11× | **0.21×**<br>0.59× | **0.0021×**<br>0.000056× | **0.0019×**<br>0.000047× |
 
 **Cross-thread frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.00× / 0.92× | 0.94× / 0.88× | 1.02× / 2.09× | 1.05× / 3.38× | 0.99× / 0.99× | 0.98× / 0.77× |
-| abcmalloc | 0.85× / 0.061× | 0.93× / 0.049× | 1.29× / 0.057× | 0.13× / 0.033× | 0.14× / 0.13× | 0.14× / 0.096× |
-| gperftools TCMalloc | 1.64× / 1.75× | 1.16× / 0.44× | 1.82× / 5.40× | 1.80× / 74.44× | 0.74× / 4.01× | 0.74× / 0.22× |
-| Google TCMalloc | 1.29× / 0.80× | 1.15× / 0.73× | 1.72× / 0.70× | 1.71× / 9.48× | 0.17× / 0.080× | 0.17× / 0.12× |
-| snmalloc | 1.64× / 0.69× | 0.99× / 0.15× | 0.80× / 0.15× | 0.59× / 3.39× | 0.058× / 0.37× | 0.038× / 0.20× |
-| rpmalloc | 1.62× / 0.98× | 1.07× / 1.35× | 1.64× / 0.14× | 1.41× / 1.50× | 0.95× / 15.91× | 0.97× / 8.11× |
-| jemalloc | 1.61× / 1.07× | 1.19× / 0.19× | 1.80× / 1.43× | 0.24× / 4.30× | 0.068× / 0.39× | 0.064× / 0.55× |
-| mimalloc | 1.29× / 0.35× | 0.69× / 0.34× | 1.41× / 0.13× | 1.46× / 1.12× | 0.048× / 0.0036× | 0.030× / 0.0076× |
-| glibc | 1.67× / 1.61× | 1.05× / 1.33× | 0.094× / 0.022× | 0.15× / 0.26× | 0.054× / 0.061× | 0.054× / 0.087× |
-| oneTBB | 0.76× / 0.30× | 0.59× / 0.38× | 0.74× / 1.90× | 1.00× / 9.97× | 0.85× / 0.037× | 0.040× / 0.036× |
-| libumem | 0.82× / 1.00× | 0.83× / 0.11× | 1.41× / 3.14× | 0.62× / 20.82× | 0.047× / 0.059× | 0.046× / 0.047× |
+| fibmalloc, 16 MiB | **0.83×**<br>0.98× | **0.92×**<br>0.76× | **0.88×**<br>3.63× | **1.03×**<br>1.13× | **1.01×**<br>1.09× | **0.94×**<br>1.03× |
+| abcmalloc | **0.84×**<br>0.046× | **0.83×**<br>0.030× | **0.84×**<br>0.12× | **0.089×**<br>0.072× | **0.058×**<br>0.13× | **0.053×**<br>0.24× |
+| gperftools TCMalloc | **1.86×**<br>1.86× | **1.28×**<br>0.23× | **1.56×**<br>11.45× | **2.56×**<br>176.79× | **0.20×**<br>1.10× | **0.20×**<br>0.49× |
+| Google TCMalloc | **1.47×**<br>1.22× | **1.22×**<br>0.75× | **1.46×**<br>1.26× | **2.45×**<br>3.75× | **0.035×**<br>0.61× | **0.026×**<br>0.098× |
+| snmalloc | **1.81×**<br>0.82× | **1.19×**<br>0.15× | **0.67×**<br>0.30× | **0.39×**<br>4.54× | **0.019×**<br>0.50× | **0.010×**<br>0.23× |
+| rpmalloc | **1.81×**<br>1.59× | **0.80×**<br>1.22× | **1.33×**<br>0.57× | **1.81×**<br>3.66× | **0.73×**<br>3.15× | **0.64×**<br>3.25× |
+| jemalloc | **1.74×**<br>1.52× | **1.22×**<br>0.17× | **1.61×**<br>3.97× | **0.11×**<br>3.62× | **0.016×**<br>0.19× | **0.014×**<br>0.34× |
+| mimalloc | **0.68×**<br>0.23× | **0.71×**<br>0.25× | **0.99×**<br>0.56× | **1.25×**<br>1.84× | **0.012×**<br>0.00099× | **0.0062×**<br>0.0011× |
+| glibc | **1.88×**<br>1.90× | **1.17×**<br>0.22× | **0.18×**<br>0.047× | **0.35×**<br>0.61× | **0.0043×**<br>0.041× | **0.0031×**<br>0.027× |
+| oneTBB | **0.62×**<br>0.27× | **0.58×**<br>0.29× | **0.28×**<br>1.53× | **0.94×**<br>13.94× | **0.55×**<br>3.59× | **0.0023×**<br>0.017× |
+| libumem | **0.85×**<br>1.20× | **0.86×**<br>0.045× | **1.09×**<br>9.30× | **0.48×**<br>33.34× | **0.0031×**<br>0.017× | **0.0024×**<br>0.023× |
+
+</details>
+
+<details>
+<summary>16 threads</summary>
+
+**Local frees**
+
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | **1.04×**<br>0.82× | **0.90×**<br>0.84× | **0.82×**<br>0.79× | **1.01×**<br>1.04× | **0.97×**<br>0.81× | **0.98×**<br>0.96× |
+| abcmalloc | **0.78×**<br>1.12× | **0.73×**<br>1.05× | **0.63×**<br>0.84× | **0.80×**<br>0.74× | **0.011×**<br>0.000087× | **0.011×**<br>0.000090× |
+| gperftools TCMalloc | **1.16×**<br>1.67× | **1.25×**<br>0.27× | **1.22×**<br>1.12× | **1.62×**<br>1.36× | **0.089×**<br>0.0012× | **0.017×**<br>0.0011× |
+| Google TCMalloc | **0.91×**<br>1.09× | **1.06×**<br>0.56× | **1.10×**<br>0.25× | **1.20×**<br>0.025× | **0.0065×**<br>0.00035× | **0.0058×**<br>0.00035× |
+| snmalloc | **1.25×**<br>1.03× | **1.19×**<br>1.22× | **1.02×**<br>1.07× | **1.28×**<br>1.07× | **0.0019×**<br>0.00041× | **0.0012×**<br>0.00036× |
+| rpmalloc | **1.15×**<br>1.93× | **1.29×**<br>1.09× | **1.22×**<br>1.06× | **1.68×**<br>1.62× | **0.027×**<br>0.00041× | **0.021×**<br>0.00046× |
+| jemalloc | **1.07×**<br>0.82× | **1.30×**<br>0.47× | **1.24×**<br>1.04× | **0.13×**<br>0.16× | **0.0019×**<br>0.00027× | **0.0020×**<br>0.00027× |
+| mimalloc | **0.77×**<br>0.96× | **1.30×**<br>1.17× | **0.63×**<br>0.88× | **0.84×**<br>1.09× | **0.0057×**<br>0.026× | **0.0033×**<br>0.00091× |
+| glibc | **1.16×**<br>1.72× | **1.35×**<br>1.14× | **0.67×**<br>0.93× | **0.86×**<br>1.48× | **0.0034×**<br>0.000076× | **0.0029×**<br>0.000092× |
+| oneTBB | **0.54×**<br>0.90× | **0.56×**<br>0.83× | **0.49×**<br>0.83× | **0.59×**<br>0.17× | **0.034×**<br>0.00022× | **0.0028×**<br>0.000078× |
+| libumem | **0.56×**<br>0.88× | **0.57×**<br>0.40× | **0.74×**<br>1.11× | **0.18×**<br>0.47× | **0.0023×**<br>0.000081× | **0.0024×**<br>0.00010× |
+
+**Cross-thread frees**
+
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | **0.92×**<br>0.97× | **0.95×**<br>0.97× | **0.93×**<br>3.85× | **0.97×**<br>1.11× | **0.99×**<br>0.84× | **0.96×**<br>1.04× |
+| abcmalloc | **0.87×**<br>0.070× | **1.01×**<br>0.063× | **1.14×**<br>0.12× | **0.12×**<br>0.018× | **0.12×**<br>0.53× | **0.11×**<br>0.61× |
+| gperftools TCMalloc | **1.81×**<br>1.99× | **1.35×**<br>0.33× | **1.56×**<br>11.08× | **1.76×**<br>147.92× | **0.42×**<br>0.30× | **0.47×**<br>0.71× |
+| Google TCMalloc | **1.48×**<br>0.95× | **1.16×**<br>0.91× | **1.44×**<br>1.45× | **1.70×**<br>4.90× | **0.060×**<br>0.27× | **0.032×**<br>0.34× |
+| snmalloc | **1.85×**<br>0.63× | **0.98×**<br>0.18× | **0.76×**<br>0.25× | **0.55×**<br>5.52× | **0.030×**<br>0.69× | **0.017×**<br>0.62× |
+| rpmalloc | **1.68×**<br>1.03× | **1.05×**<br>1.21× | **1.37×**<br>0.31× | **1.83×**<br>8.10× | **0.77×**<br>4.77× | **0.69×**<br>23.70× |
+| jemalloc | **1.71×**<br>1.14× | **1.19×**<br>0.20× | **1.57×**<br>3.04× | **0.18×**<br>5.30× | **0.028×**<br>0.27× | **0.030×**<br>0.26× |
+| mimalloc | **1.20×**<br>0.35× | **0.89×**<br>0.37× | **1.14×**<br>0.27× | **1.41×**<br>2.90× | **0.0063×**<br>0.014× | **0.0033×**<br>0.015× |
+| glibc | **1.85×**<br>1.68× | **1.08×**<br>0.62× | **0.10×**<br>0.044× | **0.18×**<br>0.47× | **0.0071×**<br>0.18× | **0.0065×**<br>0.17× |
+| oneTBB | **0.77×**<br>0.34× | **0.58×**<br>0.33× | **0.56×**<br>2.97× | **1.07×**<br>14.56× | **0.67×**<br>0.17× | **0.0031×**<br>0.13× |
+| libumem | **0.87×**<br>1.05× | **0.84×**<br>0.090× | **1.25×**<br>6.55× | **0.63×**<br>21.98× | **0.0040×**<br>0.15× | **0.0036×**<br>0.14× |
+
+</details>
+
+<details>
+<summary>8 threads, serial/bulk</summary>
+
+| Peer | p50 | p99.9 |
+| --- | ---: | ---: |
+| fibmalloc, 16 MiB | 0.96× | 1.16× |
+| abcmalloc | 0.68× | 0.59× |
+| gperftools TCMalloc | 1.58× | 4.83× |
+| Google TCMalloc | 1.52× | 3.52× |
+| snmalloc | 1.56× | 1.08× |
+| rpmalloc | 1.60× | 1373.61× |
+| jemalloc | 1.59× | 134.74× |
+| mimalloc | 1.61× | 1186.62× |
+| glibc | 1.10× | 1245.30× |
+| oneTBB | 0.72× | 19.87× |
+| libumem | 1.22× | 11.41× |
 
 </details>
 
@@ -658,15 +771,15 @@ Each cell gives **p50 / p99.9** for default fibmalloc divided by the peer in tha
 
 **Local frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| abcmalloc | 0.69× / 0.64× | 0.62× / 0.71× | 0.65× / 0.61× | 0.73× / 0.79× | 0.012× / 0.000037× | 0.013× / 0.000024× |
+| abcmalloc | **0.70×**<br>0.85× | **0.64×**<br>0.57× | **0.64×**<br>0.81× | **0.78×**<br>0.82× | **0.012×**<br>0.00033× | **0.012×**<br>0.00023× |
 
 **Cross-thread frees**
 
-| Peer | 32 B<br>p50 / p99.9 | Mixed<br>p50 / p99.9 | 4 KiB<br>p50 / p99.9 | 64 KiB<br>p50 / p99.9 | 65 MB<br>p50 / p99.9 | 128 MB<br>p50 / p99.9 |
+| Peer | 32 B<br><sub>p50 / p99.9</sub> | Mixed<br><sub>p50 / p99.9</sub> | 4 KiB<br><sub>p50 / p99.9</sub> | 64 KiB<br><sub>p50 / p99.9</sub> | 65 MB<br><sub>p50 / p99.9</sub> | 128 MB<br><sub>p50 / p99.9</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| abcmalloc | 0.77× / 0.054× | 0.95× / 0.037× | 0.98× / 0.020× | 0.12× / 0.024× | 0.13× / 0.19× | 0.13× / 0.11× |
+| abcmalloc | **1.02×**<br>0.018× | **1.03×**<br>0.015× | **0.96×**<br>0.098× | **0.13×**<br>0.085× | **0.036×**<br>0.16× | **0.035×**<br>0.12× |
 
 </details>
 
@@ -674,207 +787,316 @@ Each cell gives **p50 / p99.9** for default fibmalloc divided by the peer in tha
 
 ###### CPU and elapsed time
 
-Each group shows **CPU / elapsed time** in nanoseconds per pair, followed by the [paired ratios](#latency-ratios) for the same two metrics. CPU time adds the workers' CPU times. Elapsed time runs from the first worker's start to the last worker's finish and includes time spent off CPU. Both cover batch exchanges and the final drain. The shared host and two-core quota particularly affected waits at the barriers. The worker runs fall below the [runner's](scripts/bench.py) one-million-pair threshold for performance claims.
+Warm pair cells show **CPU time** above elapsed time in nanoseconds per pair, followed by the [paired ratios](#latency-ratios) for the same two metrics. CPU time adds the workers' CPU times. Elapsed time runs from the first worker's start to the last worker's finish and includes time spent off CPU. Both cover batch exchanges and the final drain. Serial/bulk reports nanoseconds per free across the four release phases. The shared host and two-core quota particularly affected waits at the barriers. The worker runs fall below the [runner's](scripts/bench.py) one-million-pair threshold for performance claims.
 
 <!-- bench:timing -->
 
 <details>
-<summary>Single Threaded (with locking)</summary>
+<summary>Single thread, locking on</summary>
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 46.7 / 88.0 | 56.2 / 76.3 | 59.5 / 67.6 | 78.5 / 97.1 | 69.2 / 63.9 | 67.7 / 62.9 |
-| fibmalloc, 16 MiB | 46.0 / 86.6 | 69.2 / 77.8 | 69.0 / 84.9 | 79.8 / 90.7 | 67.6 / 62.1 | 70.3 / 65.2 |
-| abcmalloc | 57.3 / 81.4 | 72.0 / 90.1 | 82.9 / 93.2 | 100.7 / 127.9 | 12,361.1 / 20,433.6 | 12,822.3 / 16,336.1 |
-| gperftools TCMalloc | 42.5 / 57.8 | 47.9 / 86.5 | 52.1 / 67.8 | 62.0 / 72.5 | 234.6 / 249.8 | 258.8 / 255.4 |
-| Google TCMalloc | 49.5 / 79.8 | 57.4 / 83.3 | 61.2 / 88.6 | 102.2 / 139.7 | 1,522.4 / 2,855.3 | 1,541.1 / 3,711.1 |
-| snmalloc | 40.0 / 46.6 | 51.4 / 70.7 | 59.6 / 78.8 | 67.1 / 74.9 | 11,883.6 / 19,129.3 | 22,186.1 / 25,580.3 |
-| rpmalloc | 42.6 / 51.4 | 48.4 / 59.7 | 53.2 / 83.3 | 59.9 / 76.9 | 176.3 / 170.8 | 178.3 / 174.1 |
-| jemalloc | 43.3 / 80.0 | 49.5 / 65.4 | 56.5 / 62.3 | 508.2 / 562.3 | 6,403.2 / 9,797.2 | 6,623.7 / 9,436.2 |
-| mimalloc | 55.1 / 88.6 | 48.9 / 69.1 | 84.1 / 104.0 | 85.1 / 113.6 | 4,276.7 / 6,223.3 | 7,685.1 / 11,760.5 |
-| glibc | 41.7 / 52.0 | 48.4 / 68.2 | 61.2 / 92.0 | 72.8 / 94.8 | 9,235.0 / 18,277.7 | 9,188.1 / 12,096.5 |
-| oneTBB | 66.8 / 99.1 | 84.8 / 104.2 | 108.5 / 139.6 | 119.3 / 137.0 | 259.2 / 257.6 | 15,360.3 / 20,357.5 |
-| libumem | 70.1 / 96.5 | 78.8 / 102.0 | 77.0 / 111.8 | 354.5 / 374.6 | 10,810.4 / 15,637.7 | 11,495.6 / 13,591.5 |
+| **fibmalloc** | **39.3**<br>39.5 | **46.4**<br>46.6 | **50.8**<br>51.2 | **62.2**<br>62.5 | **47.7**<br>43.9 | **49.6**<br>47.1 |
+| fibmalloc, 16 MiB | **39.6**<br>39.8 | **56.2**<br>56.5 | **55.8**<br>56.1 | **62.8**<br>63.1 | **65.5**<br>59.9 | **48.9**<br>44.2 |
+| abcmalloc | **50.4**<br>50.6 | **56.1**<br>56.4 | **73.2**<br>73.6 | **74.2**<br>74.7 | **7,784.8**<br>8,026.7 | **8,614.2**<br>8,857.2 |
+| gperftools TCMalloc | **42.9**<br>43.8 | **38.6**<br>38.8 | **46.6**<br>46.8 | **54.4**<br>54.9 | **133.3**<br>139.8 | **153.8**<br>165.6 |
+| Google TCMalloc | **49.0**<br>49.3 | **47.5**<br>47.8 | **50.8**<br>51.1 | **77.1**<br>77.4 | **1,109.5**<br>1,113.4 | **1,085.6**<br>1,090.2 |
+| snmalloc | **38.8**<br>39.0 | **39.3**<br>39.8 | **51.4**<br>51.7 | **54.5**<br>54.8 | **7,643.6**<br>7,682.6 | **13,594.3**<br>13,664.0 |
+| rpmalloc | **38.2**<br>38.9 | **40.9**<br>41.2 | **48.0**<br>48.4 | **47.1**<br>47.3 | **103.6**<br>101.5 | **100.3**<br>98.0 |
+| jemalloc | **38.3**<br>38.4 | **43.0**<br>43.2 | **48.2**<br>48.5 | **292.8**<br>294.6 | **4,110.5**<br>4,302.9 | **4,327.8**<br>4,437.3 |
+| mimalloc | **45.5**<br>45.7 | **40.3**<br>40.6 | **63.5**<br>63.9 | **62.4**<br>62.7 | **3,542.1**<br>3,722.8 | **6,245.3**<br>6,359.7 |
+| glibc | **42.6**<br>43.1 | **39.1**<br>39.3 | **45.3**<br>45.5 | **51.8**<br>52.0 | **6,137.6**<br>6,559.8 | **6,479.2**<br>6,829.8 |
+| oneTBB | **69.9**<br>72.7 | **61.0**<br>61.3 | **77.8**<br>78.2 | **98.4**<br>98.9 | **182.8**<br>181.0 | **9,652.7**<br>10,129.6 |
+| libumem | **72.4**<br>73.1 | **60.6**<br>61.0 | **62.9**<br>63.2 | **203.8**<br>204.9 | **7,367.1**<br>7,622.0 | **8,348.2**<br>8,693.3 |
 
 **CPU / elapsed time relative to each peer**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.00× / 1.11× | 0.81× / 0.87× | 0.87× / 0.87× | 0.97× / 0.99× | 1.02× / 1.04× | 0.95× / 0.97× |
-| abcmalloc | 0.80× / 0.80× | 0.78× / 0.76× | 0.72× / 0.71× | 0.77× / 0.74× | 0.0057× / 0.0031× | 0.0053× / 0.0038× |
-| gperftools TCMalloc | 1.09× / 1.52× | 1.17× / 0.99× | 1.15× / 1.02× | 1.26× / 1.28× | 0.30× / 0.27× | 0.26× / 0.25× |
-| Google TCMalloc | 0.94× / 1.36× | 0.98× / 0.91× | 0.97× / 0.83× | 0.77× / 0.62× | 0.046× / 0.024× | 0.044× / 0.017× |
-| snmalloc | 1.16× / 1.72× | 1.09× / 0.88× | 1.00× / 0.92× | 1.16× / 1.21× | 0.0059× / 0.0045× | 0.0030× / 0.0026× |
-| rpmalloc | 1.07× / 1.73× | 1.16× / 1.03× | 1.12× / 0.79× | 1.32× / 1.10× | 0.40× / 0.38× | 0.37× / 0.35× |
-| jemalloc | 1.08× / 1.02× | 1.14× / 1.09× | 1.06× / 1.09× | 0.16× / 0.16× | 0.011× / 0.0087× | 0.010× / 0.0069× |
-| mimalloc | 0.85× / 1.01× | 1.15× / 1.01× | 0.71× / 0.65× | 0.94× / 0.77× | 0.016× / 0.013× | 0.0088× / 0.0053× |
-| glibc | 1.12× / 1.83× | 1.15× / 0.99× | 0.97× / 0.74× | 1.08× / 1.04× | 0.0074× / 0.0036× | 0.0073× / 0.0054× |
-| oneTBB | 0.69× / 1.00× | 0.67× / 0.65× | 0.55× / 0.51× | 0.66× / 0.66× | 0.27× / 0.25× | 0.0044× / 0.0032× |
-| libumem | 0.66× / 1.03× | 0.71× / 0.76× | 0.77× / 0.60× | 0.22× / 0.25× | 0.0064× / 0.0043× | 0.0058× / 0.0045× |
+| fibmalloc, 16 MiB | **1.00×**<br>1.00× | **0.82×**<br>0.82× | **0.91×**<br>0.92× | **1.00×**<br>1.00× | **0.97×**<br>1.00× | **1.00×**<br>1.02× |
+| abcmalloc | **0.80×**<br>0.86× | **0.82×**<br>0.82× | **0.74×**<br>0.80× | **0.84×**<br>0.84× | **0.0060×**<br>0.0055× | **0.0056×**<br>0.0052× |
+| gperftools TCMalloc | **1.08×**<br>1.00× | **1.19×**<br>1.20× | **1.13×**<br>1.14× | **1.14×**<br>1.13× | **0.35×**<br>0.33× | **0.33×**<br>0.28× |
+| Google TCMalloc | **0.94×**<br>0.99× | **1.00×**<br>1.00× | **1.00×**<br>1.00× | **0.80×**<br>0.79× | **0.044×**<br>0.041× | **0.047×**<br>0.044× |
+| snmalloc | **1.14×**<br>1.14× | **1.18×**<br>1.17× | **1.02×**<br>1.02× | **1.13×**<br>1.12× | **0.0061×**<br>0.0057× | **0.0036×**<br>0.0034× |
+| rpmalloc | **1.06×**<br>1.06× | **1.16×**<br>1.16× | **1.09×**<br>1.08× | **1.28×**<br>1.27× | **0.45×**<br>0.43× | **0.49×**<br>0.46× |
+| jemalloc | **1.05×**<br>1.05× | **1.13×**<br>1.13× | **1.05×**<br>1.05× | **0.21×**<br>0.21× | **0.011×**<br>0.010× | **0.011×**<br>0.010× |
+| mimalloc | **0.86×**<br>0.86× | **1.15×**<br>1.15× | **0.79×**<br>0.83× | **1.00×**<br>0.99× | **0.013×**<br>0.012× | **0.0080×**<br>0.0074× |
+| glibc | **1.09×**<br>1.09× | **1.20×**<br>1.20× | **1.11×**<br>1.13× | **1.18×**<br>1.18× | **0.0077×**<br>0.0069× | **0.0074×**<br>0.0067× |
+| oneTBB | **0.66×**<br>0.74× | **0.75×**<br>0.75× | **0.65×**<br>0.66× | **0.64×**<br>0.63× | **0.27×**<br>0.25× | **0.0050×**<br>0.0044× |
+| libumem | **0.64×**<br>0.69× | **0.76×**<br>0.76× | **0.81×**<br>0.84× | **0.30×**<br>0.30× | **0.0064×**<br>0.0058× | **0.0060×**<br>0.0056× |
 
 </details>
 
 <details>
-<summary>Single Threaded (locking OFF)</summary>
+<summary>Single thread, locking off</summary>
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 43.4 / 50.9 | 53.4 / 72.5 | 56.5 / 84.5 | 74.4 / 87.0 | 60.6 / 55.6 | 60.8 / 56.2 |
-| fibmalloc, 16 MiB | 42.2 / 70.9 | 64.0 / 85.4 | 63.1 / 77.1 | 73.2 / 83.0 | 60.1 / 54.2 | 60.1 / 53.6 |
-| abcmalloc | 50.3 / 75.8 | 65.4 / 93.0 | 76.9 / 86.9 | 95.1 / 112.5 | 12,240.1 / 17,487.2 | 12,525.9 / 15,454.1 |
+| **fibmalloc** | **42.3**<br>42.7 | **45.9**<br>46.4 | **48.9**<br>49.2 | **57.2**<br>57.5 | **43.1**<br>40.2 | **44.1**<br>41.3 |
+| fibmalloc, 16 MiB | **36.9**<br>37.0 | **53.9**<br>54.3 | **53.3**<br>53.6 | **59.0**<br>59.3 | **49.7**<br>45.5 | **47.2**<br>44.2 |
+| abcmalloc | **49.2**<br>49.6 | **51.6**<br>51.8 | **60.9**<br>61.3 | **67.3**<br>67.7 | **7,975.0**<br>8,269.0 | **8,021.5**<br>8,253.6 |
 
 **CPU / elapsed time relative to each peer**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.03× / 0.97× | 0.84× / 0.85× | 0.90× / 0.89× | 1.01× / 1.04× | 1.01× / 1.04× | 1.00× / 1.02× |
-| abcmalloc | 0.87× / 0.88× | 0.82× / 0.86× | 0.73× / 0.70× | 0.78× / 0.79× | 0.0050× / 0.0032× | 0.0049× / 0.0037× |
+| fibmalloc, 16 MiB | **1.00×**<br>1.00× | **0.83×**<br>0.84× | **0.91×**<br>0.91× | **0.97×**<br>0.97× | **0.95×**<br>0.99× | **0.94×**<br>0.96× |
+| abcmalloc | **0.87×**<br>0.89× | **0.83×**<br>0.84× | **0.78×**<br>0.78× | **0.84×**<br>0.84× | **0.0053×**<br>0.0049× | **0.0054×**<br>0.0048× |
 
 </details>
 
 <details>
-<summary>Two Worker</summary>
+<summary>2 threads</summary>
 
 **Local frees**
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 48.4 / 30.3 | 57.6 / 44.1 | 64.1 / 44.5 | 85.9 / 53.2 | 76.9 / 127.1 | 78.6 / 190.8 |
-| fibmalloc, 16 MiB | 47.4 / 40.9 | 68.1 / 37.1 | 73.7 / 38.7 | 85.1 / 51.2 | 79.5 / 229.8 | 79.0 / 484.6 |
-| abcmalloc | 58.6 / 30.5 | 76.4 / 40.9 | 84.8 / 62.8 | 101.5 / 78.4 | 15,594.8 / 27,745.0 | 16,689.4 / 17,052.9 |
-| gperftools TCMalloc | 45.0 / 33.0 | 52.4 / 37.0 | 53.9 / 53.7 | 59.6 / 31.8 | 258.9 / 435.5 | 471.6 / 711.3 |
-| Google TCMalloc | 54.4 / 60.5 | 62.5 / 57.2 | 64.5 / 76.3 | 110.4 / 133.3 | 1,886.7 / 1,998.9 | 1,764.7 / 1,759.4 |
-| snmalloc | 43.0 / 26.3 | 54.1 / 28.8 | 61.9 / 55.0 | 69.1 / 36.5 | 13,438.4 / 10,711.6 | 24,224.8 / 15,914.0 |
-| rpmalloc | 45.5 / 26.5 | 51.3 / 42.6 | 55.7 / 29.6 | 62.8 / 37.2 | 926.9 / 529.7 | 614.0 / 417.1 |
-| jemalloc | 46.3 / 27.9 | 52.7 / 26.8 | 59.6 / 33.4 | 523.1 / 322.1 | 8,131.3 / 7,135.4 | 9,106.7 / 6,961.3 |
-| mimalloc | 58.7 / 31.7 | 53.2 / 71.0 | 89.7 / 62.8 | 98.6 / 51.7 | 4,604.1 / 3,983.2 | 7,797.5 / 5,128.5 |
-| glibc | 44.3 / 27.9 | 50.7 / 47.4 | 83.4 / 86.4 | 100.8 / 61.5 | 12,411.9 / 13,828.5 | 13,140.6 / 10,917.5 |
-| oneTBB | 70.5 / 42.3 | 85.1 / 61.2 | 112.8 / 123.2 | 128.9 / 102.5 | 272.2 / 1,162.7 | 21,967.6 / 35,332.7 |
-| libumem | 75.6 / 59.5 | 90.6 / 60.6 | 80.8 / 80.9 | 329.4 / 241.6 | 14,427.8 / 27,575.3 | 17,218.2 / 23,582.2 |
+| **fibmalloc** | **38.7**<br>19.6 | **47.3**<br>24.1 | **50.9**<br>26.0 | **70.8**<br>38.0 | **53.1**<br>24.6 | **52.9**<br>24.8 |
+| fibmalloc, 16 MiB | **42.1**<br>23.4 | **54.4**<br>28.4 | **55.6**<br>28.0 | **74.3**<br>37.5 | **54.4**<br>23.9 | **55.2**<br>25.1 |
+| abcmalloc | **47.5**<br>25.4 | **52.8**<br>26.4 | **66.2**<br>33.7 | **80.9**<br>43.2 | **12,850.9**<br>6,806.1 | **13,187.0**<br>7,043.8 |
+| gperftools TCMalloc | **37.9**<br>20.5 | **42.0**<br>21.2 | **45.6**<br>22.9 | **57.4**<br>29.7 | **1,026.4**<br>531.8 | **1,024.4**<br>540.7 |
+| Google TCMalloc | **44.2**<br>23.2 | **49.6**<br>26.6 | **51.2**<br>26.1 | **108.2**<br>56.3 | **1,941.7**<br>1,001.9 | **2,232.1**<br>1,209.5 |
+| snmalloc | **36.9**<br>20.3 | **38.6**<br>19.3 | **49.7**<br>25.3 | **61.4**<br>33.2 | **9,345.0**<br>4,884.5 | **15,746.5**<br>8,292.3 |
+| rpmalloc | **35.9**<br>19.0 | **39.9**<br>20.4 | **48.4**<br>24.6 | **55.2**<br>29.2 | **1,000.4**<br>507.0 | **1,055.7**<br>538.8 |
+| jemalloc | **40.0**<br>20.6 | **41.4**<br>20.7 | **49.0**<br>24.8 | **340.3**<br>174.9 | **7,400.0**<br>4,056.0 | **7,415.1**<br>4,210.6 |
+| mimalloc | **47.8**<br>25.6 | **38.8**<br>19.5 | **62.8**<br>31.4 | **77.7**<br>39.3 | **3,936.9**<br>2,143.7 | **6,725.2**<br>3,496.1 |
+| glibc | **37.5**<br>19.8 | **38.5**<br>19.4 | **62.7**<br>32.0 | **84.5**<br>43.5 | **10,684.6**<br>6,008.4 | **18,289.5**<br>11,504.9 |
+| oneTBB | **48.3**<br>24.9 | **60.1**<br>30.4 | **74.5**<br>38.0 | **116.2**<br>58.5 | **501.2**<br>250.4 | **24,684.0**<br>16,145.1 |
+| libumem | **61.3**<br>35.2 | **63.2**<br>32.5 | **57.7**<br>29.5 | **261.9**<br>161.6 | **20,666.1**<br>12,908.3 | **20,733.5**<br>12,320.6 |
 
 **Cross-thread frees**
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 116.2 / 745.4 | 126.3 / 185.0 | 172.0 / 378.1 | 477.9 / 2,067.7 | 3,156.5 / 59,837.7 | 4,150.6 / 5,797.4 |
-| fibmalloc, 16 MiB | 126.8 / 1,403.9 | 140.7 / 195.7 | 147.1 / 162.1 | 321.7 / 1,357.9 | 5,186.1 / 141,745.1 | 4,145.1 / 15,915.3 |
-| abcmalloc | 160.5 / 2,129.4 | 216.7 / 2,705.2 | 216.6 / 348.2 | 3,687.0 / 3,902.7 | 24,963.3 / 367,821.0 | 29,650.5 / 504,392.2 |
-| gperftools TCMalloc | 94.9 / 2,512.3 | 92.3 / 259.4 | 79.8 / 85.2 | 171.6 / 2,186.4 | 6,207.4 / 142,661.2 | 2,918.0 / 40,746.4 |
-| Google TCMalloc | 76.1 / 419.2 | 110.2 / 976.8 | 139.6 / 1,243.1 | 278.2 / 2,865.6 | 7,783.0 / 22,234.7 | 18,085.3 / 550,111.7 |
-| snmalloc | 111.4 / 2,851.8 | 219.9 / 2,549.0 | 294.5 / 700.7 | 746.4 / 3,459.7 | 21,181.6 / 43,655.3 | 35,195.1 / 172,005.8 |
-| rpmalloc | 67.8 / 161.6 | 120.4 / 330.7 | 203.9 / 2,820.8 | 279.0 / 2,548.0 | 2,336.1 / 1,869.8 | 4,147.5 / 141,203.0 |
-| jemalloc | 106.3 / 2,555.1 | 97.7 / 504.3 | 80.0 / 72.4 | 1,432.6 / 2,489.3 | 19,993.5 / 44,571.3 | 19,687.6 / 124,668.0 |
-| mimalloc | 123.6 / 2,373.9 | 153.2 / 288.0 | 189.9 / 335.8 | 376.7 / 2,211.7 | 80,921.3 / 374,584.8 | 103,683.8 / 714,249.7 |
-| glibc | 95.0 / 2,957.3 | 107.7 / 70.4 | 1,953.7 / 3,278.5 | 2,344.7 / 3,808.6 | 29,454.3 / 345,928.8 | 28,766.7 / 121,120.5 |
-| oneTBB | 140.9 / 267.6 | 178.9 / 122.1 | 312.9 / 319.9 | 229.8 / 1,248.5 | 3,048.5 / 104,009.4 | 40,713.5 / 254,896.2 |
-| libumem | 110.3 / 2,024.8 | 154.3 / 807.9 | 127.5 / 1,459.0 | 462.1 / 1,950.6 | 41,551.2 / 586,659.4 | 37,796.8 / 54,783.4 |
+| **fibmalloc** | **94.5**<br>51.2 | **114.4**<br>61.6 | **120.2**<br>62.2 | **170.4**<br>94.5 | **1,561.1**<br>1,028.4 | **1,670.5**<br>1,066.5 |
+| fibmalloc, 16 MiB | **101.6**<br>54.0 | **116.6**<br>63.3 | **128.6**<br>66.9 | **162.4**<br>89.5 | **2,042.3**<br>1,339.2 | **1,731.7**<br>1,104.9 |
+| abcmalloc | **105.0**<br>70.8 | **134.6**<br>89.0 | **166.5**<br>109.0 | **1,632.9**<br>960.1 | **12,093.0**<br>10,811.3 | **12,351.1**<br>11,214.7 |
+| gperftools TCMalloc | **45.3**<br>24.8 | **78.4**<br>41.6 | **59.0**<br>31.1 | **64.3**<br>34.1 | **1,790.8**<br>1,202.2 | **1,404.2**<br>820.7 |
+| Google TCMalloc | **49.4**<br>27.3 | **81.0**<br>44.0 | **61.9**<br>32.9 | **112.5**<br>61.5 | **4,254.6**<br>2,768.9 | **4,414.1**<br>2,845.9 |
+| snmalloc | **47.3**<br>24.2 | **99.8**<br>56.3 | **180.1**<br>107.6 | **333.0**<br>182.4 | **12,926.1**<br>7,375.4 | **20,450.7**<br>11,175.1 |
+| rpmalloc | **50.5**<br>28.3 | **109.1**<br>57.2 | **114.0**<br>64.6 | **140.4**<br>83.8 | **768.2**<br>382.7 | **799.1**<br>450.0 |
+| jemalloc | **46.8**<br>25.1 | **74.7**<br>39.2 | **60.5**<br>31.9 | **988.8**<br>503.4 | **10,536.5**<br>6,291.3 | **11,033.1**<br>6,718.0 |
+| mimalloc | **124.8**<br>68.1 | **147.1**<br>80.3 | **143.9**<br>84.3 | **177.2**<br>107.1 | **51,204.5**<br>30,633.6 | **67,534.8**<br>40,246.1 |
+| glibc | **45.3**<br>24.6 | **95.6**<br>51.5 | **1,262.3**<br>830.4 | **1,019.6**<br>654.2 | **13,846.2**<br>7,952.3 | **19,920.8**<br>12,919.3 |
+| oneTBB | **117.7**<br>66.1 | **144.3**<br>76.4 | **302.9**<br>155.7 | **171.6**<br>91.3 | **1,372.7**<br>852.9 | **26,273.1**<br>16,765.8 |
+| libumem | **66.1**<br>36.1 | **110.4**<br>61.6 | **71.5**<br>36.9 | **223.8**<br>120.5 | **22,747.6**<br>15,211.7 | **23,648.5**<br>14,674.1 |
 
 **CPU / elapsed time relative to each peer**
 
 **Local frees**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.02× / 0.99× | 0.86× / 0.86× | 0.87× / 0.94× | 1.00× / 1.01× | 0.99× / 0.86× | 0.99× / 1.16× |
-| abcmalloc | 0.83× / 0.94× | 0.76× / 0.86× | 0.77× / 0.76× | 0.83× / 0.90× | 0.0050× / 0.0062× | 0.0047× / 0.014× |
-| gperftools TCMalloc | 1.07× / 1.08× | 1.14× / 1.10× | 1.17× / 0.97× | 1.41× / 1.56× | 0.29× / 0.15× | 0.16× / 0.50× |
-| Google TCMalloc | 0.89× / 0.55× | 0.96× / 0.93× | 0.99× / 0.97× | 0.75× / 0.52× | 0.043× / 0.073× | 0.042× / 0.11× |
-| snmalloc | 1.11× / 0.96× | 1.10× / 1.16× | 1.03× / 0.87× | 1.23× / 1.29× | 0.0057× / 0.013× | 0.0034× / 0.015× |
-| rpmalloc | 1.07× / 1.19× | 1.15× / 1.11× | 1.14× / 1.56× | 1.37× / 1.42× | 0.086× / 0.50× | 0.14× / 0.61× |
-| jemalloc | 1.04× / 1.22× | 1.13× / 1.13× | 1.09× / 1.31× | 0.17× / 0.17× | 0.0097× / 0.021× | 0.0089× / 0.029× |
-| mimalloc | 0.81× / 0.85× | 1.15× / 0.94× | 0.71× / 0.73× | 0.89× / 0.97× | 0.017× / 0.032× | 0.0099× / 0.044× |
-| glibc | 1.09× / 1.09× | 1.16× / 1.23× | 0.80× / 0.63× | 0.85× / 0.87× | 0.0063× / 0.0053× | 0.0062× / 0.017× |
-| oneTBB | 0.69× / 0.69× | 0.69× / 0.63× | 0.57× / 0.60× | 0.66× / 0.68× | 0.28× / 0.12× | 0.0038× / 0.0064× |
-| libumem | 0.66× / 0.48× | 0.64× / 0.63× | 0.80× / 0.81× | 0.24× / 0.23× | 0.0055× / 0.0049× | 0.0049× / 0.011× |
+| fibmalloc, 16 MiB | **0.99×**<br>0.89× | **0.87×**<br>0.86× | **0.91×**<br>0.93× | **0.99×**<br>0.98× | **0.96×**<br>1.01× | **0.96×**<br>1.00× |
+| abcmalloc | **0.84×**<br>0.81× | **0.90×**<br>0.91× | **0.80×**<br>0.82× | **0.85×**<br>0.83× | **0.0041×**<br>0.0038× | **0.0042×**<br>0.0037× |
+| gperftools TCMalloc | **1.11×**<br>1.10× | **1.13×**<br>1.14× | **1.11×**<br>1.11× | **1.26×**<br>1.23× | **0.050×**<br>0.049× | **0.051×**<br>0.044× |
+| Google TCMalloc | **0.93×**<br>0.88× | **1.00×**<br>1.00× | **0.99×**<br>1.02× | **0.68×**<br>0.63× | **0.028×**<br>0.026× | **0.023×**<br>0.020× |
+| snmalloc | **1.16×**<br>1.16× | **1.23×**<br>1.24× | **1.03×**<br>1.02× | **1.15×**<br>1.14× | **0.0057×**<br>0.0050× | **0.0032×**<br>0.0030× |
+| rpmalloc | **1.09×**<br>1.08× | **1.17×**<br>1.20× | **1.05×**<br>1.06× | **1.35×**<br>1.36× | **0.054×**<br>0.049× | **0.052×**<br>0.049× |
+| jemalloc | **1.03×**<br>1.04× | **1.12×**<br>1.13× | **1.07×**<br>1.10× | **0.21×**<br>0.20× | **0.0073×**<br>0.0062× | **0.0071×**<br>0.0062× |
+| mimalloc | **0.84×**<br>0.83× | **1.21×**<br>1.24× | **0.82×**<br>0.82× | **0.94×**<br>0.91× | **0.014×**<br>0.012× | **0.0079×**<br>0.0071× |
+| glibc | **1.10×**<br>1.10× | **1.23×**<br>1.24× | **0.82×**<br>0.82× | **0.83×**<br>0.81× | **0.0050×**<br>0.0042× | **0.0028×**<br>0.0021× |
+| oneTBB | **0.80×**<br>0.79× | **0.80×**<br>0.78× | **0.69×**<br>0.70× | **0.61×**<br>0.60× | **0.11×**<br>0.10× | **0.0021×**<br>0.0015× |
+| libumem | **0.65×**<br>0.63× | **0.75×**<br>0.75× | **0.88×**<br>0.87× | **0.27×**<br>0.24× | **0.0026×**<br>0.0019× | **0.0025×**<br>0.0020× |
 
 **Cross-thread frees**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 0.94× / 0.94× | 0.90× / 1.17× | 1.12× / 1.34× | 1.23× / 1.46× | 0.94× / 0.68× | 0.95× / 1.00× |
-| abcmalloc | 0.75× / 0.81× | 0.76× / 0.84× | 0.82× / 0.68× | 0.12× / 0.34× | 0.15× / 0.79× | 0.13× / 0.11× |
-| gperftools TCMalloc | 1.41× / 0.84× | 1.34× / 0.98× | 2.19× / 2.31× | 2.78× / 1.44× | 1.27× / 1.48× | 1.04× / 1.01× |
-| Google TCMalloc | 1.29× / 0.86× | 1.29× / 1.25× | 1.59× / 0.90× | 1.85× / 0.96× | 0.44× / 0.76× | 0.31× / 0.20× |
-| snmalloc | 1.22× / 0.72× | 0.85× / 0.61× | 0.58× / 0.65× | 0.62× / 0.64× | 0.14× / 0.87× | 0.099× / 0.073× |
-| rpmalloc | 1.62× / 1.53× | 1.07× / 0.73× | 1.17× / 0.85× | 1.59× / 0.96× | 1.28× / 2.08× | 0.96× / 0.60× |
-| jemalloc | 1.24× / 0.67× | 1.24× / 1.39× | 2.20× / 2.68× | 0.33× / 0.66× | 0.17× / 0.57× | 0.13× / 0.17× |
-| mimalloc | 0.94× / 0.57× | 0.81× / 0.76× | 0.95× / 1.26× | 1.15× / 0.91× | 0.039× / 0.13× | 0.029× / 0.027× |
-| glibc | 1.39× / 0.81× | 1.12× / 1.51× | 0.096× / 0.14× | 0.20× / 0.42× | 0.13× / 0.12× | 0.14× / 0.071× |
-| oneTBB | 0.86× / 1.12× | 0.70× / 0.97× | 0.54× / 0.72× | 1.65× / 1.66× | 2.12× / 2.10× | 0.10× / 0.073× |
-| libumem | 1.10× / 1.55× | 0.88× / 0.96× | 1.56× / 1.21× | 0.93× / 0.65× | 0.076× / 0.17× | 0.12× / 0.084× |
+| fibmalloc, 16 MiB | **1.00×**<br>0.96× | **0.96×**<br>0.97× | **0.90×**<br>0.84× | **0.90×**<br>0.85× | **0.88×**<br>0.87× | **0.85×**<br>0.86× |
+| abcmalloc | **0.93×**<br>0.75× | **0.83×**<br>0.69× | **0.68×**<br>0.54× | **0.096×**<br>0.098× | **0.13×**<br>0.098× | **0.14×**<br>0.100× |
+| gperftools TCMalloc | **2.08×**<br>2.15× | **1.49×**<br>1.50× | **1.84×**<br>1.73× | **2.61×**<br>2.85× | **0.84×**<br>0.76× | **1.27×**<br>1.43× |
+| Google TCMalloc | **1.95×**<br>1.94× | **1.44×**<br>1.48× | **1.91×**<br>1.83× | **1.47×**<br>1.46× | **0.38×**<br>0.37× | **0.39×**<br>0.38× |
+| snmalloc | **1.98×**<br>2.03× | **1.15×**<br>1.10× | **0.69×**<br>0.62× | **0.51×**<br>0.52× | **0.12×**<br>0.15× | **0.084×**<br>0.096× |
+| rpmalloc | **1.92×**<br>1.87× | **1.05×**<br>1.06× | **0.97×**<br>0.90× | **1.22×**<br>1.10× | **2.04×**<br>2.50× | **2.30×**<br>2.39× |
+| jemalloc | **2.24×**<br>2.27× | **1.49×**<br>1.52× | **1.91×**<br>1.96× | **0.17×**<br>0.19× | **0.15×**<br>0.16× | **0.15×**<br>0.16× |
+| mimalloc | **0.77×**<br>0.78× | **0.78×**<br>0.75× | **0.83×**<br>0.73× | **0.99×**<br>0.90× | **0.033×**<br>0.036× | **0.025×**<br>0.027× |
+| glibc | **2.23×**<br>2.15× | **1.21×**<br>1.19× | **0.098×**<br>0.079× | **0.15×**<br>0.13× | **0.11×**<br>0.13× | **0.093×**<br>0.091× |
+| oneTBB | **0.81×**<br>0.80× | **0.77×**<br>0.79× | **0.40×**<br>0.40× | **1.02×**<br>1.04× | **1.10×**<br>1.08× | **0.064×**<br>0.067× |
+| libumem | **1.54×**<br>1.57× | **1.04×**<br>1.00× | **1.68×**<br>1.66× | **0.73×**<br>0.79× | **0.066×**<br>0.065× | **0.077×**<br>0.080× |
 
 </details>
 
 <details>
-<summary>8 Worker</summary>
+<summary>8 threads</summary>
 
 **Local frees**
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 50.2 / 108.2 | 64.3 / 81.2 | 68.7 / 86.9 | 92.2 / 53.5 | 117.4 / 1,395.3 | 120.9 / 2,689.6 |
-| fibmalloc, 16 MiB | 49.6 / 67.2 | 70.7 / 62.6 | 78.9 / 137.0 | 91.6 / 122.5 | 121.6 / 1,604.4 | 118.1 / 1,122.9 |
-| abcmalloc | 61.7 / 56.8 | 83.6 / 75.2 | 90.3 / 54.0 | 112.3 / 102.1 | 18,682.6 / 21,746.4 | 18,365.2 / 22,229.2 |
-| gperftools TCMalloc | 48.3 / 101.2 | 61.9 / 70.9 | 59.1 / 109.1 | 66.9 / 70.2 | 602.2 / 1,007.7 | 490.9 / 3,098.2 |
-| Google TCMalloc | 56.0 / 144.6 | 67.4 / 256.4 | 68.9 / 71.3 | 130.7 / 122.2 | 2,775.0 / 2,475.7 | 2,514.9 / 2,507.9 |
-| snmalloc | 45.8 / 238.7 | 67.9 / 177.1 | 67.4 / 85.7 | 75.5 / 74.3 | 17,060.1 / 5,239.9 | 26,741.6 / 9,640.2 |
-| rpmalloc | 47.4 / 117.3 | 56.7 / 67.9 | 60.9 / 91.9 | 68.6 / 69.6 | 650.6 / 1,969.4 | 622.3 / 1,798.6 |
-| jemalloc | 48.8 / 124.3 | 58.1 / 83.3 | 64.6 / 68.3 | 534.4 / 232.3 | 14,828.2 / 6,333.4 | 14,004.4 / 8,140.8 |
-| mimalloc | 61.8 / 87.7 | 60.4 / 90.1 | 93.9 / 64.0 | 103.4 / 108.0 | 5,405.2 / 1,898.1 | 8,531.9 / 5,146.7 |
-| glibc | 47.1 / 59.0 | 58.9 / 99.1 | 88.4 / 48.1 | 105.9 / 83.4 | 12,688.2 / 18,202.0 | 15,226.3 / 18,003.2 |
-| oneTBB | 72.7 / 124.3 | 93.5 / 120.3 | 117.3 / 76.2 | 154.9 / 88.0 | 382.7 / 2,127.7 | 18,276.7 / 33,839.7 |
-| libumem | 75.7 / 97.8 | 97.0 / 90.2 | 84.5 / 62.7 | 384.3 / 179.6 | 16,092.8 / 23,065.3 | 16,208.9 / 21,555.5 |
+| **fibmalloc** | **49.6**<br>8.6 | **62.4**<br>9.9 | **66.5**<br>24.2 | **105.5**<br>26.8 | **95.2**<br>13.1 | **99.3**<br>12.7 |
+| fibmalloc, 16 MiB | **50.7**<br>16.5 | **71.0**<br>21.2 | **80.5**<br>23.2 | **90.3**<br>20.0 | **112.4**<br>54.1 | **103.4**<br>32.2 |
+| abcmalloc | **59.8**<br>19.0 | **76.5**<br>20.7 | **90.9**<br>13.5 | **102.8**<br>17.4 | **28,935.7**<br>11,369.3 | **31,866.5**<br>12,738.5 |
+| gperftools TCMalloc | **46.2**<br>10.2 | **58.8**<br>10.0 | **56.6**<br>8.7 | **64.9**<br>26.0 | **4,347.1**<br>798.1 | **4,058.7**<br>884.7 |
+| Google TCMalloc | **53.6**<br>47.4 | **64.5**<br>14.5 | **64.7**<br>37.2 | **206.7**<br>36.8 | **9,693.1**<br>2,332.1 | **10,305.5**<br>2,401.1 |
+| snmalloc | **42.7**<br>6.2 | **53.3**<br>19.1 | **64.8**<br>41.4 | **69.9**<br>13.8 | **17,280.3**<br>12,309.9 | **28,575.1**<br>9,635.9 |
+| rpmalloc | **45.1**<br>17.9 | **51.2**<br>25.6 | **58.9**<br>9.5 | **61.7**<br>15.7 | **13,056.3**<br>1,865.3 | **11,483.5**<br>2,154.8 |
+| jemalloc | **47.3**<br>27.0 | **54.4**<br>8.9 | **61.8**<br>9.0 | **504.9**<br>120.5 | **19,750.6**<br>7,313.8 | **21,674.3**<br>5,271.1 |
+| mimalloc | **59.8**<br>8.6 | **52.8**<br>32.4 | **90.9**<br>23.2 | **98.3**<br>34.0 | **5,729.4**<br>909.5 | **9,405.8**<br>1,555.5 |
+| glibc | **44.9**<br>10.6 | **52.1**<br>9.3 | **82.8**<br>13.4 | **103.5**<br>25.1 | **33,432.8**<br>10,600.6 | **18,239.3**<br>13,992.2 |
+| oneTBB | **72.2**<br>12.9 | **85.0**<br>18.6 | **108.1**<br>47.7 | **159.0**<br>24.7 | **2,200.4**<br>718.5 | **40,901.4**<br>27,385.0 |
+| libumem | **74.3**<br>45.6 | **87.4**<br>17.8 | **77.0**<br>38.1 | **320.2**<br>69.9 | **29,633.2**<br>18,919.4 | **29,186.8**<br>18,834.3 |
 
 **Cross-thread frees**
 
-| Allocator | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **fibmalloc** | 194.5 / 2,053.6 | 286.1 / 2,044.4 | 408.0 / 1,929.8 | 882.8 / 1,917.7 | 25,448.0 / 444,808.0 | 26,543.1 / 539,429.9 |
-| fibmalloc, 16 MiB | 189.9 / 1,969.0 | 316.9 / 2,321.7 | 399.1 / 1,971.6 | 679.2 / 2,154.3 | 25,580.6 / 508,552.7 | 26,049.0 / 450,154.7 |
-| abcmalloc | 238.4 / 1,616.8 | 328.6 / 1,930.8 | 455.1 / 1,897.3 | 5,224.1 / 3,470.6 | 50,737.5 / 626,582.5 | 48,721.5 / 481,045.5 |
-| gperftools TCMalloc | 131.7 / 1,670.4 | 259.5 / 2,350.5 | 225.1 / 2,247.4 | 294.7 / 1,980.1 | 24,626.8 / 490,581.4 | 24,317.5 / 448,206.3 |
-| Google TCMalloc | 184.6 / 2,631.8 | 244.0 / 2,170.6 | 253.3 / 1,650.1 | 377.9 / 1,765.1 | 30,920.4 / 430,782.0 | 33,245.8 / 472,058.3 |
-| snmalloc | 151.2 / 2,140.6 | 320.9 / 2,987.6 | 516.1 / 1,959.7 | 919.6 / 1,631.1 | 49,155.7 / 478,211.7 | 64,078.0 / 442,810.2 |
-| rpmalloc | 147.1 / 2,242.7 | 247.7 / 1,721.7 | 331.5 / 2,307.7 | 474.6 / 2,226.7 | 25,637.4 / 655,058.2 | 21,853.6 / 408,571.2 |
-| jemalloc | 158.0 / 2,892.5 | 259.7 / 2,535.7 | 255.8 / 2,188.1 | 1,619.0 / 1,958.1 | 46,322.7 / 477,529.5 | 46,305.6 / 428,527.5 |
-| mimalloc | 189.9 / 3,307.8 | 323.1 / 1,528.5 | 389.0 / 1,990.4 | 626.5 / 1,874.8 | 451,142.1 / 810,158.2 | 487,646.5 / 674,130.4 |
-| glibc | 143.3 / 2,241.3 | 274.9 / 1,868.2 | 1,890.8 / 2,043.5 | 2,175.4 / 2,306.2 | 56,587.5 / 477,599.2 | 56,553.4 / 481,428.9 |
-| oneTBB | 195.5 / 1,952.8 | 377.3 / 2,056.9 | 435.1 / 1,826.9 | 441.4 / 1,713.4 | 24,068.1 / 515,229.0 | 70,207.7 / 589,858.2 |
-| libumem | 179.0 / 1,955.4 | 321.3 / 2,084.3 | 245.2 / 1,510.1 | 600.6 / 1,621.6 | 66,742.1 / 464,446.6 | 63,275.2 / 517,486.7 |
+| **fibmalloc** | **133.5**<br>93.3 | **143.5**<br>40.0 | **176.2**<br>40.2 | **568.1**<br>397.3 | **10,184.0**<br>9,822.1 | **8,784.4**<br>3,532.3 |
+| fibmalloc, 16 MiB | **152.3**<br>32.6 | **213.6**<br>126.5 | **252.0**<br>241.5 | **434.7**<br>218.3 | **12,124.2**<br>10,268.2 | **9,524.2**<br>6,831.4 |
+| abcmalloc | **203.5**<br>65.2 | **223.1**<br>281.0 | **279.0**<br>170.9 | **4,775.5**<br>2,629.6 | **38,628.0**<br>18,328.3 | **36,719.8**<br>24,001.6 |
+| gperftools TCMalloc | **72.5**<br>25.3 | **115.7**<br>23.8 | **98.8**<br>21.6 | **95.9**<br>15.3 | **9,917.3**<br>6,241.5 | **9,538.9**<br>4,560.2 |
+| Google TCMalloc | **79.2**<br>22.0 | **109.9**<br>29.4 | **126.3**<br>87.4 | **259.0**<br>87.6 | **18,243.9**<br>16,180.7 | **20,587.2**<br>18,149.0 |
+| snmalloc | **70.7**<br>10.8 | **134.1**<br>22.6 | **328.6**<br>124.9 | **561.5**<br>125.0 | **32,489.7**<br>23,378.9 | **41,923.2**<br>24,681.5 |
+| rpmalloc | **76.0**<br>24.7 | **134.0**<br>65.6 | **202.0**<br>207.5 | **216.0**<br>471.1 | **7,082.1**<br>5,788.0 | **6,798.4**<br>2,344.8 |
+| jemalloc | **71.8**<br>17.8 | **115.3**<br>39.7 | **103.0**<br>41.0 | **1,688.9**<br>1,178.0 | **33,238.6**<br>14,356.0 | **32,530.5**<br>15,311.1 |
+| mimalloc | **148.9**<br>44.4 | **180.4**<br>47.3 | **220.6**<br>87.2 | **445.4**<br>845.4 | **418,978.7**<br>226,162.5 | **408,622.2**<br>225,481.5 |
+| glibc | **69.4**<br>24.5 | **143.7**<br>88.4 | **1,224.9**<br>879.4 | **1,331.3**<br>915.8 | **88,517.0**<br>70,556.7 | **97,404.1**<br>56,964.4 |
+| oneTBB | **152.9**<br>48.0 | **210.8**<br>116.8 | **346.9**<br>132.6 | **232.9**<br>83.1 | **6,375.8**<br>2,431.7 | **109,260.3**<br>53,943.0 |
+| libumem | **106.9**<br>42.7 | **194.6**<br>97.8 | **132.3**<br>158.9 | **406.2**<br>94.0 | **113,863.1**<br>57,442.4 | **126,936.1**<br>68,620.1 |
 
 **CPU / elapsed time relative to each peer**
 
 **Local frees**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 0.99× / 1.34× | 0.93× / 1.57× | 0.87× / 0.70× | 1.01× / 0.75× | 0.95× / 1.00× | 1.02× / 1.62× |
-| abcmalloc | 0.82× / 1.70× | 0.77× / 1.13× | 0.76× / 1.19× | 0.83× / 0.75× | 0.0064× / 0.058× | 0.0066× / 0.11× |
-| gperftools TCMalloc | 1.05× / 0.89× | 1.04× / 0.89× | 1.16× / 0.50× | 1.39× / 0.75× | 0.21× / 0.89× | 0.25× / 1.00× |
-| Google TCMalloc | 0.89× / 0.79× | 0.95× / 0.34× | 0.99× / 1.26× | 0.71× / 0.70× | 0.044× / 0.57× | 0.048× / 0.54× |
-| snmalloc | 1.11× / 0.51× | 0.95× / 0.46× | 1.01× / 0.57× | 1.23× / 1.12× | 0.0070× / 0.22× | 0.0045× / 0.23× |
-| rpmalloc | 1.06× / 1.11× | 1.15× / 1.66× | 1.12× / 1.10× | 1.37× / 0.88× | 0.19× / 0.73× | 0.19× / 0.60× |
-| jemalloc | 1.03× / 0.93× | 1.11× / 1.02× | 1.06× / 1.20× | 0.17× / 0.29× | 0.0080× / 0.18× | 0.0086× / 0.31× |
-| mimalloc | 0.81× / 1.23× | 1.06× / 0.95× | 0.73× / 1.47× | 0.89× / 1.06× | 0.023× / 0.74× | 0.014× / 0.53× |
-| glibc | 1.06× / 1.56× | 1.11× / 0.73× | 0.77× / 1.02× | 0.87× / 0.97× | 0.0088× / 0.082× | 0.0072× / 0.13× |
-| oneTBB | 0.69× / 0.85× | 0.69× / 0.63× | 0.58× / 0.99× | 0.60× / 1.03× | 0.31× / 0.27× | 0.0067× / 0.075× |
-| libumem | 0.67× / 1.78× | 0.66× / 0.90× | 0.82× / 0.96× | 0.24× / 0.32× | 0.0070× / 0.057× | 0.0071× / 0.070× |
+| fibmalloc, 16 MiB | **0.97×**<br>0.81× | **0.92×**<br>0.86× | **0.81×**<br>1.11× | **1.05×**<br>1.04× | **0.91×**<br>0.91× | **0.96×**<br>0.97× |
+| abcmalloc | **0.84×**<br>0.86× | **0.81×**<br>0.64× | **0.73×**<br>1.11× | **1.04×**<br>1.34× | **0.0034×**<br>0.0013× | **0.0032×**<br>0.0014× |
+| gperftools TCMalloc | **1.08×**<br>0.86× | **1.09×**<br>1.04× | **1.18×**<br>1.55× | **1.52×**<br>1.16× | **0.023×**<br>0.018× | **0.023×**<br>0.014× |
+| Google TCMalloc | **0.91×**<br>0.99× | **0.98×**<br>0.90× | **1.01×**<br>1.21× | **0.50×**<br>0.69× | **0.011×**<br>0.0061× | **0.0093×**<br>0.0046× |
+| snmalloc | **1.17×**<br>1.27× | **1.13×**<br>1.13× | **1.01×**<br>1.37× | **1.51×**<br>1.59× | **0.0055×**<br>0.0016× | **0.0034×**<br>0.0021× |
+| rpmalloc | **1.11×**<br>0.84× | **1.19×**<br>1.19× | **1.13×**<br>1.36× | **1.81×**<br>1.45× | **0.0073×**<br>0.0070× | **0.0083×**<br>0.0059× |
+| jemalloc | **1.05×**<br>0.90× | **1.15×**<br>1.13× | **1.06×**<br>1.47× | **0.22×**<br>0.23× | **0.0050×**<br>0.0024× | **0.0045×**<br>0.0027× |
+| mimalloc | **0.85×**<br>0.90× | **1.16×**<br>0.92× | **0.74×**<br>1.09× | **1.11×**<br>0.82× | **0.017×**<br>0.016× | **0.010×**<br>0.0081× |
+| glibc | **1.11×**<br>1.10× | **1.17×**<br>1.06× | **0.79×**<br>0.93× | **1.05×**<br>0.89× | **0.0030×**<br>0.0014× | **0.0052×**<br>0.00089× |
+| oneTBB | **0.70×**<br>0.63× | **0.74×**<br>0.80× | **0.60×**<br>0.70× | **0.64×**<br>0.97× | **0.043×**<br>0.045× | **0.0023×**<br>0.00062× |
+| libumem | **0.67×**<br>0.58× | **0.68×**<br>0.58× | **0.85×**<br>1.37× | **0.30×**<br>0.35× | **0.0033×**<br>0.00084× | **0.0034×**<br>0.00058× |
 
 **Cross-thread frees**
 
-| Peer | 32 B | Mixed | 4 KiB | 64 KiB | 65 MB | 128 MB |
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| fibmalloc, 16 MiB | 1.02× / 1.07× | 0.94× / 0.98× | 1.01× / 1.06× | 1.33× / 1.03× | 1.04× / 1.15× | 1.03× / 1.02× |
-| abcmalloc | 0.86× / 0.94× | 0.87× / 1.04× | 0.87× / 0.98× | 0.17× / 0.55× | 0.53× / 0.97× | 0.54× / 1.06× |
-| gperftools TCMalloc | 1.37× / 0.97× | 1.07× / 0.75× | 1.82× / 1.11× | 3.05× / 0.92× | 1.02× / 0.97× | 1.05× / 1.05× |
-| Google TCMalloc | 1.04× / 0.81× | 1.20× / 1.27× | 1.61× / 1.17× | 2.34× / 1.32× | 0.78× / 1.02× | 0.79× / 1.08× |
-| snmalloc | 1.28× / 1.09× | 0.89× / 0.76× | 0.81× / 1.10× | 0.98× / 0.96× | 0.54× / 1.01× | 0.42× / 1.06× |
-| rpmalloc | 1.31× / 0.96× | 1.15× / 1.13× | 1.19× / 1.12× | 1.96× / 0.94× | 0.99× / 0.84× | 1.12× / 1.04× |
-| jemalloc | 1.22× / 0.82× | 1.06× / 1.06× | 1.68× / 1.13× | 0.54× / 0.99× | 0.55× / 1.16× | 0.56× / 1.10× |
-| mimalloc | 1.02× / 0.60× | 0.85× / 1.20× | 1.04× / 1.05× | 1.47× / 1.02× | 0.059× / 0.54× | 0.050× / 0.74× |
-| glibc | 1.45× / 0.95× | 1.04× / 1.13× | 0.22× / 1.01× | 0.41× / 0.87× | 0.46× / 1.01× | 0.47× / 0.95× |
-| oneTBB | 0.95× / 1.01× | 0.76× / 1.11× | 0.94× / 1.07× | 1.96× / 1.03× | 1.02× / 0.86× | 0.38× / 0.91× |
-| libumem | 1.09× / 0.90× | 0.89× / 1.14× | 1.66× / 1.28× | 1.48× / 1.07× | 0.42× / 0.90× | 0.42× / 1.04× |
+| fibmalloc, 16 MiB | **0.94×**<br>1.32× | **0.85×**<br>0.61× | **0.90×**<br>0.29× | **1.29×**<br>1.02× | **1.05×**<br>1.15× | **0.90×**<br>1.02× |
+| abcmalloc | **0.63×**<br>1.11× | **0.66×**<br>0.50× | **0.75×**<br>0.78× | **0.13×**<br>0.15× | **0.27×**<br>0.56× | **0.23×**<br>0.21× |
+| gperftools TCMalloc | **1.65×**<br>2.06× | **1.23×**<br>1.18× | **1.82×**<br>1.49× | **4.03×**<br>7.54× | **1.03×**<br>1.24× | **0.99×**<br>1.21× |
+| Google TCMalloc | **1.47×**<br>1.66× | **1.28×**<br>0.91× | **1.60×**<br>1.17× | **2.32×**<br>1.72× | **0.56×**<br>0.94× | **0.45×**<br>0.52× |
+| snmalloc | **1.69×**<br>1.77× | **1.06×**<br>1.09× | **0.61×**<br>0.42× | **0.92×**<br>1.09× | **0.34×**<br>0.80× | **0.21×**<br>0.16× |
+| rpmalloc | **1.52×**<br>1.69× | **1.09×**<br>0.90× | **1.15×**<br>0.60× | **2.22×**<br>1.02× | **1.15×**<br>0.97× | **1.26×**<br>1.51× |
+| jemalloc | **1.70×**<br>1.58× | **1.22×**<br>1.12× | **1.85×**<br>1.21× | **0.32×**<br>0.31× | **0.31×**<br>0.92× | **0.27×**<br>0.34× |
+| mimalloc | **0.95×**<br>0.92× | **0.83×**<br>0.85× | **1.02×**<br>0.87× | **1.24×**<br>0.72× | **0.024×**<br>0.044× | **0.022×**<br>0.018× |
+| glibc | **1.67×**<br>1.93× | **1.01×**<br>0.69× | **0.15×**<br>0.082× | **0.41×**<br>0.68× | **0.12×**<br>0.13× | **0.090×**<br>0.067× |
+| oneTBB | **0.83×**<br>1.16× | **0.74×**<br>0.82× | **0.53×**<br>0.74× | **1.96×**<br>1.21× | **1.39×**<br>2.50× | **0.081×**<br>0.073× |
+| libumem | **1.17×**<br>1.30× | **0.84×**<br>0.57× | **1.60×**<br>1.27× | **1.45×**<br>1.53× | **0.089×**<br>0.20× | **0.069×**<br>0.062× |
+
+</details>
+
+<details>
+<summary>16 threads</summary>
+
+**Local frees**
+
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | **52.6**<br>42.6 | **73.6**<br>57.2 | **79.0**<br>39.0 | **103.1**<br>46.9 | **155.7**<br>978.4 | **157.7**<br>735.9 |
+| fibmalloc, 16 MiB | **55.2**<br>38.8 | **75.5**<br>74.0 | **99.0**<br>42.2 | **103.3**<br>58.0 | **174.5**<br>503.4 | **184.1**<br>495.4 |
+| abcmalloc | **61.9**<br>70.2 | **86.5**<br>46.6 | **103.3**<br>45.2 | **127.8**<br>35.1 | **21,803.9**<br>11,284.9 | **26,024.5**<br>13,493.5 |
+| gperftools TCMalloc | **49.0**<br>52.2 | **69.7**<br>58.6 | **63.9**<br>48.9 | **73.9**<br>59.2 | **3,498.0**<br>1,758.1 | **6,725.2**<br>1,285.9 |
+| Google TCMalloc | **57.2**<br>72.8 | **73.1**<br>116.9 | **78.8**<br>46.8 | **204.7**<br>58.4 | **11,185.4**<br>2,696.6 | **14,142.6**<br>3,229.6 |
+| snmalloc | **46.8**<br>67.4 | **69.6**<br>43.6 | **74.4**<br>43.4 | **82.1**<br>56.4 | **21,031.7**<br>3,513.8 | **33,745.4**<br>5,083.4 |
+| rpmalloc | **48.9**<br>44.8 | **61.4**<br>45.9 | **64.6**<br>44.6 | **73.4**<br>42.8 | **6,645.4**<br>2,941.0 | **7,433.1**<br>2,003.5 |
+| jemalloc | **51.1**<br>94.3 | **63.5**<br>120.7 | **70.9**<br>58.0 | **564.0**<br>146.8 | **23,352.5**<br>4,442.6 | **23,131.8**<br>4,224.0 |
+| mimalloc | **64.9**<br>67.8 | **63.3**<br>75.0 | **99.9**<br>45.9 | **110.4**<br>58.8 | **8,523.7**<br>1,981.5 | **14,009.0**<br>3,046.5 |
+| glibc | **46.9**<br>80.1 | **63.2**<br>79.9 | **104.3**<br>57.0 | **106.3**<br>48.3 | **17,284.9**<br>16,362.5 | **17,719.1**<br>14,786.6 |
+| oneTBB | **78.9**<br>65.8 | **101.4**<br>57.8 | **143.5**<br>55.9 | **171.2**<br>58.1 | **4,785.4**<br>3,183.1 | **21,687.0**<br>27,890.5 |
+| libumem | **78.2**<br>74.3 | **103.3**<br>57.4 | **88.7**<br>49.5 | **369.7**<br>73.6 | **21,311.2**<br>17,964.3 | **21,663.2**<br>16,988.5 |
+
+**Cross-thread frees**
+
+| Allocator | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **fibmalloc** | **191.2**<br>732.0 | **257.2**<br>679.9 | **401.6**<br>686.4 | **1,052.8**<br>716.2 | **20,778.5**<br>166,586.8 | **20,966.4**<br>153,947.1 |
+| fibmalloc, 16 MiB | **191.1**<br>732.0 | **278.8**<br>692.2 | **390.6**<br>665.9 | **914.1**<br>817.6 | **21,428.5**<br>167,357.4 | **20,921.0**<br>167,467.0 |
+| abcmalloc | **279.8**<br>741.4 | **305.9**<br>716.7 | **421.0**<br>692.2 | **7,015.6**<br>3,349.9 | **49,264.2**<br>156,250.5 | **56,099.0**<br>168,449.2 |
+| gperftools TCMalloc | **125.1**<br>810.9 | **229.9**<br>719.5 | **216.2**<br>752.4 | **271.3**<br>710.6 | **22,277.2**<br>161,127.4 | **21,167.8**<br>171,109.8 |
+| Google TCMalloc | **147.1**<br>766.4 | **243.9**<br>773.6 | **251.0**<br>727.6 | **426.9**<br>659.9 | **37,924.5**<br>180,876.6 | **38,065.8**<br>166,138.0 |
+| snmalloc | **173.8**<br>812.6 | **285.8**<br>741.6 | **473.6**<br>738.0 | **906.7**<br>716.8 | **58,120.1**<br>164,806.7 | **74,613.5**<br>162,246.8 |
+| rpmalloc | **177.5**<br>686.7 | **250.2**<br>757.1 | **317.6**<br>693.0 | **347.8**<br>716.6 | **21,936.3**<br>160,859.1 | **24,388.9**<br>165,201.9 |
+| jemalloc | **150.6**<br>686.3 | **251.4**<br>716.8 | **228.7**<br>702.3 | **1,706.3**<br>900.6 | **46,294.4**<br>161,657.9 | **47,746.8**<br>165,651.9 |
+| mimalloc | **188.1**<br>777.9 | **294.8**<br>701.4 | **389.5**<br>690.8 | **607.6**<br>715.5 | **1,019,658.1**<br>560,455.2 | **808,511.8**<br>505,306.1 |
+| glibc | **134.4**<br>770.5 | **234.9**<br>671.0 | **1,787.8**<br>854.4 | **1,970.4**<br>1,073.5 | **103,439.1**<br>175,633.1 | **103,321.1**<br>188,931.9 |
+| oneTBB | **219.2**<br>783.3 | **353.4**<br>784.8 | **417.7**<br>690.6 | **418.3**<br>661.7 | **47,474.3**<br>173,206.6 | **115,851.2**<br>209,381.2 |
+| libumem | **183.9**<br>745.3 | **301.6**<br>747.6 | **234.3**<br>669.0 | **564.4**<br>643.7 | **198,924.7**<br>193,350.9 | **188,581.3**<br>187,000.6 |
+
+**CPU / elapsed time relative to each peer**
+
+**Local frees**
+
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | **0.97×**<br>1.09× | **0.94×**<br>1.16× | **0.89×**<br>0.92× | **1.03×**<br>0.96× | **0.83×**<br>1.25× | **0.89×**<br>1.00× |
+| abcmalloc | **0.85×**<br>0.32× | **0.83×**<br>0.99× | **0.73×**<br>1.43× | **0.82×**<br>1.48× | **0.0074×**<br>0.087× | **0.0066×**<br>0.049× |
+| gperftools TCMalloc | **1.09×**<br>0.95× | **1.04×**<br>1.50× | **1.16×**<br>1.06× | **1.44×**<br>1.11× | **0.046×**<br>0.41× | **0.025×**<br>0.57× |
+| Google TCMalloc | **0.95×**<br>0.39× | **0.98×**<br>0.65× | **0.96×**<br>0.48× | **0.49×**<br>0.94× | **0.014×**<br>0.26× | **0.012×**<br>0.23× |
+| snmalloc | **1.13×**<br>0.20× | **1.00×**<br>0.85× | **1.03×**<br>0.65× | **1.22×**<br>1.13× | **0.0072×**<br>0.23× | **0.0047×**<br>0.10× |
+| rpmalloc | **1.08×**<br>1.06× | **1.18×**<br>0.94× | **1.14×**<br>1.22× | **1.51×**<br>1.08× | **0.023×**<br>0.38× | **0.024×**<br>0.37× |
+| jemalloc | **1.05×**<br>0.14× | **1.12×**<br>0.74× | **1.09×**<br>0.62× | **0.17×**<br>0.40× | **0.0066×**<br>0.25× | **0.0069×**<br>0.18× |
+| mimalloc | **0.82×**<br>0.24× | **1.20×**<br>1.20× | **0.75×**<br>0.82× | **0.90×**<br>0.73× | **0.019×**<br>0.42× | **0.011×**<br>0.29× |
+| glibc | **1.12×**<br>0.51× | **1.13×**<br>1.14× | **0.81×**<br>0.68× | **0.90×**<br>1.07× | **0.0084×**<br>0.070× | **0.0086×**<br>0.050× |
+| oneTBB | **0.70×**<br>0.43× | **0.72×**<br>1.57× | **0.59×**<br>0.85× | **0.60×**<br>1.06× | **0.034×**<br>0.38× | **0.0068×**<br>0.027× |
+| libumem | **0.67×**<br>0.63× | **0.68×**<br>1.20× | **0.85×**<br>0.71× | **0.29×**<br>0.87× | **0.0074×**<br>0.059× | **0.0065×**<br>0.043× |
+
+**Cross-thread frees**
+
+| Peer | 32 B<br><sub>CPU / elapsed</sub> | Mixed<br><sub>CPU / elapsed</sub> | 4 KiB<br><sub>CPU / elapsed</sub> | 64 KiB<br><sub>CPU / elapsed</sub> | 65 MB<br><sub>CPU / elapsed</sub> | 128 MB<br><sub>CPU / elapsed</sub> |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fibmalloc, 16 MiB | **0.96×**<br>1.04× | **0.98×**<br>1.01× | **1.02×**<br>1.02× | **1.17×**<br>0.92× | **1.01×**<br>1.03× | **0.98×**<br>0.93× |
+| abcmalloc | **0.73×**<br>0.99× | **0.91×**<br>1.07× | **0.94×**<br>1.00× | **0.15×**<br>0.23× | **0.42×**<br>1.04× | **0.38×**<br>0.99× |
+| gperftools TCMalloc | **1.52×**<br>0.92× | **1.12×**<br>1.00× | **1.88×**<br>0.93× | **4.21×**<br>1.07× | **0.95×**<br>1.02× | **0.91×**<br>0.89× |
+| Google TCMalloc | **1.31×**<br>1.03× | **1.18×**<br>0.88× | **1.58×**<br>0.98× | **2.70×**<br>1.08× | **0.56×**<br>0.93× | **0.61×**<br>0.93× |
+| snmalloc | **1.15×**<br>0.90× | **0.92×**<br>0.93× | **0.89×**<br>0.95× | **1.20×**<br>1.03× | **0.38×**<br>1.06× | **0.30×**<br>1.03× |
+| rpmalloc | **1.07×**<br>0.99× | **1.17×**<br>0.93× | **1.27×**<br>0.99× | **3.10×**<br>1.00× | **0.94×**<br>1.03× | **1.04×**<br>1.17× |
+| jemalloc | **1.27×**<br>1.00× | **1.10×**<br>0.96× | **1.69×**<br>0.96× | **0.60×**<br>0.81× | **0.46×**<br>1.02× | **0.45×**<br>0.96× |
+| mimalloc | **0.98×**<br>0.94× | **0.90×**<br>1.00× | **1.07×**<br>0.96× | **2.02×**<br>1.06× | **0.020×**<br>0.31× | **0.026×**<br>0.35× |
+| glibc | **1.44×**<br>0.87× | **1.09×**<br>1.02× | **0.22×**<br>0.80× | **0.53×**<br>0.76× | **0.20×**<br>0.97× | **0.21×**<br>0.81× |
+| oneTBB | **0.87×**<br>0.94× | **0.73×**<br>0.99× | **0.96×**<br>0.98× | **2.66×**<br>1.09× | **0.43×**<br>0.96× | **0.20×**<br>0.72× |
+| libumem | **1.07×**<br>1.02× | **0.89×**<br>0.97× | **1.65×**<br>1.00× | **1.94×**<br>1.07× | **0.12×**<br>0.89× | **0.11×**<br>0.81× |
+
+</details>
+
+<details>
+<summary>8 threads, serial/bulk</summary>
+
+| Allocator | CPU / free | Elapsed / free |
+| --- | ---: | ---: |
+| **fibmalloc** | 1,461.3 | 716.6 |
+| fibmalloc, 16 MiB | 1,446.2 | 673.9 |
+| abcmalloc | 1,955.9 | 1,127.1 |
+| gperftools TCMalloc | 560.9 | 200.2 |
+| Google TCMalloc | 811.2 | 395.3 |
+| snmalloc | 1,448.2 | 688.8 |
+| rpmalloc | 211.2 | 85.3 |
+| jemalloc | 345.7 | 128.7 |
+| mimalloc | 215.9 | 90.2 |
+| glibc | 469.9 | 332.5 |
+| oneTBB | 560.0 | 274.1 |
+| libumem | 335.6 | 119.7 |
+
+**CPU / elapsed time relative to each peer**
+
+| Peer | CPU / free | Elapsed / free |
+| --- | ---: | ---: |
+| fibmalloc, 16 MiB | 1.14× | 1.08× |
+| abcmalloc | 0.69× | 0.67× |
+| gperftools TCMalloc | 2.62× | 3.30× |
+| Google TCMalloc | 1.71× | 1.82× |
+| snmalloc | 1.14× | 1.38× |
+| rpmalloc | 6.72× | 7.41× |
+| jemalloc | 4.23× | 5.33× |
+| mimalloc | 6.64× | 8.63× |
+| glibc | 2.94× | 2.65× |
+| oneTBB | 2.74× | 2.33× |
+| libumem | 4.14× | 5.99× |
 
 </details>
 
@@ -888,24 +1110,27 @@ For the local 4 KiB test, **boot** measures arena setup, including any [provisio
 
 | Workers | Allocator | Boot µs | Boot faults | Fill µs | Fill faults | Peak RSS (KiB) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1, locking on | **fibmalloc** | 105.3 | 37 | 1,323.7 | 746 | 7,568 |
-| 1, locking on | fibmalloc, 16 MiB | 7,560.7 | 4,950 | 32.2 | 0 | 24,188 |
-| 1, locking on | abcmalloc | 161.9 | 44 | 933.2 | 515 | 6,720 |
-| 1, locking off | **fibmalloc** | 95.7 | 35 | 1,260.7 | 746 | 7,528 |
-| 1, locking off | fibmalloc, 16 MiB | 7,052.2 | 4,948 | 31.3 | 0 | 24,208 |
-| 1, locking off | abcmalloc | 150.8 | 45 | 951.2 | 515 | 6,716 |
-| 2 | **fibmalloc** | 215.0 | 68 | 1,941.8 | 1,493 | 11,112 |
-| 2 | fibmalloc, 16 MiB | 18,464.8 | 9,895 | 41.4 | 2 | 44,404 |
-| 2 | abcmalloc | 230.0 | 88 | 1,053.8 | 1,031 | 9,348 |
-| 8 | **fibmalloc** | 1,014.5 | 241 | 18,086.9 | 5,972 | 29,808 |
-| 8 | fibmalloc, 16 MiB | 91,722.4 | 39,552 | 50.9 | 5 | 163,164 |
-| 8 | abcmalloc | 474.6 | 306 | 1,132.1 | 4,124 | 22,708 |
+| 1, locking on | **fibmalloc** | 84.9 | 37 | 990.6 | 746 | 7,504 |
+| 1, locking on | fibmalloc, 16 MiB | 4,442.6 | 4,950 | 29.3 | 0 | 24,176 |
+| 1, locking on | abcmalloc | 146.1 | 44 | 923.2 | 515 | 6,640 |
+| 1, locking off | **fibmalloc** | 78.5 | 35 | 930.1 | 746 | 7,480 |
+| 1, locking off | fibmalloc, 16 MiB | 6,533.6 | 4,948 | 31.8 | 0 | 24,156 |
+| 1, locking off | abcmalloc | 140.7 | 45 | 901.9 | 515 | 6,628 |
+| 2 | **fibmalloc** | 117.4 | 75 | 928.8 | 1,494 | 11,104 |
+| 2 | fibmalloc, 16 MiB | 6,936.4 | 9,903 | 26.3 | 2 | 44,440 |
+| 2 | abcmalloc | 168.3 | 89 | 734.8 | 1,032 | 9,352 |
+| 8 | **fibmalloc** | 552.4 | 272 | 9,076.9 | 5,973 | 29,824 |
+| 8 | fibmalloc, 16 MiB | 47,031.6 | 39,577 | 49.4 | 5 | 163,192 |
+| 8 | abcmalloc | 1,119.2 | 324 | 1,171.2 | 4,124 | 22,728 |
+| 16 | **fibmalloc** | 6,238.5 | 513 | 29,067.4 | 11,945 | 54,672 |
+| 16 | fibmalloc, 16 MiB | 118,160.7 | 79,116 | 114.5 | 9 | 321,372 |
+| 16 | abcmalloc | 5,460.4 | 624 | 1,455.7 | 8,248 | 40,452 |
 
 <!-- /bench:boot -->
 
 The full tables include p50, p99.9, core cycles, instructions, CPU and elapsed time, peak and retained RSS, and startup costs for every allocator. The [small allocation and cross-thread analysis](benches/results/snmalloc.md) covers the gap to snmalloc and the cost of several senders freeing into one arena.
 
-[Single-threaded results](benches/results/single.bbench) · [Two-worker results](benches/results/workers-2.bbench) · [Eight-worker results](benches/results/workers-8.bbench)
+[Single thread](benches/results/single.bbench) · [2 threads](benches/results/workers-2.bbench) · [8 threads](benches/results/workers-8.bbench) · [16 threads](benches/results/workers-16.bbench) · [Serial/bulk](benches/results/serial-bulk.bbench)
 
 ###### Freestanding results
 
@@ -918,7 +1143,7 @@ The [static amd64 comparison](benches/results/workers-native.json) uses two micr
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Freestanding results · user-mode CPU core cycles per pair](benches/charts/workers-native-cycles.svg)
+![Freestanding results · CPU core cycles per pair](benches/charts/workers-native-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-native.bbench)
 
@@ -930,21 +1155,25 @@ The [static amd64 comparison](benches/results/workers-native.json) uses two micr
 
 <!-- bench:host -->
 
-The 24 December 2026 measurements used Intel Core i7-5960X CPU @ 3.00GHz and `g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`. The eight workers used logical CPUs 15, 14, 13, 12, 11, 10, 9, 8. The smaller runs used the first one or two of these CPUs. All fibmalloc builds used the same [headers](src) (SHA-256 prefix `16868d2721cc`). Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad) used their inline C++ APIs. The runner verified the `malloc` and `free` bindings for all nine external allocators.
+The 26 December 2026 measurements used Intel Core i7-5960X CPU @ 3.00GHz and `g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`. Add `--chef` to reproduce the queued builds with `--perf --fp --no-ssp --no-lto`. The 16 workers used logical CPUs 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0. Smaller runs used the first one, two or eight CPUs in that order. All fibmalloc builds used the same [headers](src) (SHA-256 prefix `0985c2d1496c`). Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad) used their inline C++ APIs. The runner verified the `malloc` and `free` bindings for all nine external allocators.
 
 <!-- /bench:host -->
 
 The single-threaded driver checks the locking mode at compile time. For abcmalloc the [runner](scripts/bench.py) generates a configuration header that sets `__default_multithread_safe` to `false`. Fibmalloc accepts `-DMICRON_ABC_SINGLE_THREADED` directly.
 
-Install the [comparison providers](#comparison-providers) and build their libraries with `ninja build_vs`. The comparison needs an amd64 host with eight available logical CPUs and access to user-mode hardware counters through `perf_event_open`. Run the following command from the repository root.
+Install the [comparison providers](#comparison-providers) and build their libraries with `ninja build_vs`. The full comparison needs an amd64 host with 16 available logical CPUs and access to user-mode hardware counters through `perf_event_open`. Run the following command from the repository root.
 
 ```sh
 python3 scripts/rebake_benches.py
 ```
 
-The [script](scripts/rebake_benches.py) rebuilds the drivers, runs each group, the bitmap probe and the [contention test](benches/results/README.md#many-senders-one-owner) under the small benchmark guard, and checks the paired samples and counter coverage before replacing the captures, charts and README sections. It sets `GLIBC_TUNABLES=glibc.pthread.rseq=0` for Google TCMalloc's per-CPU caches. Each round uses the same seed across allocators and rotates their order. Add `--cpu 15 --other-cpu 14` to select the first two CPUs explicitly. If a run stops, reuse the `--resume` directory and CPU arguments printed at startup. The script reuses completed groups from the same day and validates the full set before publishing. Use `--render-only` to rebuild the reports from the saved measurements without running the benchmarks. To render just the GitHub dark-mode SVGs, run `python3 scripts/thread_chart.py`.
+The [script](scripts/rebake_benches.py) rebuilds the drivers and runs the groups, the bitmap probe and the [contention test](benches/results/README.md#many-senders-one-owner) under the guards described above. It sets `GLIBC_TUNABLES=glibc.pthread.rseq=0` for Google TCMalloc's per-CPU caches. Each round uses the same seed across allocators and rotates their order. Add `--cpu 15 --other-cpu 14` to select the first two CPUs explicitly. If a run stops, reuse the `--resume` directory and CPU arguments printed at startup.
 
-[Single-threaded rounds](benches/results/single.json) · [Two-worker rounds](benches/results/workers-2.json) · [Eight-worker rounds](benches/results/workers-8.json) · [Freestanding rounds](benches/results/workers-native.json)
+The script reuses completed groups from the same day and checks the paired samples, bulk phases and counter coverage before publishing. Use `--render-only` to rebuild the reports from the saved measurements without running the benchmarks. To render only the SVG tables for GitHub light and dark themes, run `python3 scripts/thread_chart.py`.
+
+Run `python3 tests/snapshot/benchmarks.py` to check worker placement, bulk accounting, provider coverage and table formatting against the saved results.
+
+[Single-thread rounds](benches/results/single.json) · [2-thread rounds](benches/results/workers-2.json) · [8-thread rounds](benches/results/workers-8.json) · [16-thread rounds](benches/results/workers-16.json) · [Serial/bulk rounds](benches/results/serial-bulk.json) · [Freestanding rounds](benches/results/workers-native.json)
 
 ##### Testing & validation
 

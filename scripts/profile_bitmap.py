@@ -2,6 +2,7 @@
 """Compare run bitmap retrieval with and without the larger-class fallback."""
 
 import argparse
+import io
 import json
 import os
 import shlex
@@ -11,26 +12,33 @@ from datetime import date
 from pathlib import Path
 from statistics import median
 
-from bench import cpu_model, cpus
+from bench import chef_command, cpu_model, cpus
+from bench_table import table
 from prepare import BIN, MICRON, ROOT, header_digest, prepare
 
 
 def summary(probe):
-    lines = [
-        f"CPU {probe['cpu']}, median of {probe['rounds']} runs per policy.",
-        "Workload         Bitmap   Cycles/push    Instructions/push",
-    ]
-    for enabled in ("0", "1"):
-        for trace, policies in probe["medians"].items():
+    stream = io.StringIO()
+    rows = []
+    for trace, policies in probe["medians"].items():
+        for enabled in ("0", "1"):
             row = policies[enabled]
-            lines.append(
-                f"{trace:16s} {enabled:>6s} {row['cycles']:13.2f} {row['instructions']:20.2f}"
-            )
-    return "\n".join(lines) + "\n"
+            rows.append((trace, enabled, row["cycles"], row["instructions"]))
+    table(
+        f"CPU {probe['cpu']}, median of {probe['rounds']} runs per policy",
+        ("Workload", "Bitmap", "Cycles/push", "Instructions/push"),
+        rows,
+        stream,
+        text_columns=1,
+    )
+    return stream.getvalue().lstrip()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--chef", action="store_true", help="queue probe builds with Chef"
+    )
     parser.add_argument("--json", type=Path, help="also save the measured profile")
     args = parser.parse_args()
     directory = BIN / "bitmap"
@@ -39,8 +47,16 @@ def main():
     builds = {}
     for enabled in (0, 1):
         exe = directory / f"bitmap-{enabled}"
-        subprocess.run(
-            [
+        defines = [
+            "ABCMALLOC_DISABLE",
+            "MICRON_ABCMALLOC_STD=1",
+            f"FIBMALLOC_BITMAP_REUSE={enabled}",
+        ]
+        source = ROOT / "benches/fib_bitmap.cpp"
+        if args.chef:
+            command = chef_command(source, exe, tree, ROOT / "src", defines)
+        else:
+            command = [
                 *shlex.split(os.environ.get("CXX", "g++")),
                 "-std=c++23",
                 "-O3",
@@ -48,17 +64,14 @@ def main():
                 "-pthread",
                 "-w",
                 "-fstack-usage",
-                "-DABCMALLOC_DISABLE",
-                "-DMICRON_ABCMALLOC_STD=1",
-                f"-DFIBMALLOC_BITMAP_REUSE={enabled}",
+                *["-D" + define for define in defines],
                 f"-I{tree}",
                 f"-I{ROOT / 'src'}",
-                ROOT / "benches/fib_bitmap.cpp",
+                source,
                 "-o",
                 exe,
-            ],
-            check=True,
-        )
+            ]
+        subprocess.run(command, check=True)
         with exe.with_suffix(".asm").open("w") as out:
             subprocess.run(
                 ["objdump", "-dC", "--no-show-raw-insn", exe], check=True, stdout=out
@@ -80,20 +93,25 @@ def main():
         if len(samples) != rounds:
             raise ValueError(f"Incomplete bitmap measurements for {trace}")
         cycles, instructions = map(median, zip(*samples))
-        medians.setdefault(trace, {})[str(enabled)] = dict(
-            cycles=cycles, instructions=instructions
-        )
-    probe = dict(
-        measured=date.today().isoformat(),
-        cpu_model=cpu_model(),
-        cpu=int(cpu),
-        headers=header_digest("fib"),
-        micron=MICRON,
-        rounds=rounds,
-        medians=medians,
-    )
+        medians.setdefault(trace, {})[str(enabled)] = {
+            "cycles": cycles,
+            "instructions": instructions,
+        }
+    probe = {
+        "measured": date.today().isoformat(),
+        "cpu_model": cpu_model(),
+        "cpu": int(cpu),
+        "headers": header_digest("fib"),
+        "micron": MICRON,
+        "rounds": rounds,
+        "medians": medians,
+    }
     print(summary(probe), end="")
-    print(f"Stack reports and disassembly in {directory}")
+    print(
+        f"Disassembly in {directory}"
+        if args.chef
+        else f"Stack reports and disassembly in {directory}"
+    )
     if args.json:
         args.json.write_text(json.dumps(probe, allow_nan=False, indent=2) + "\n")
 

@@ -5,7 +5,6 @@ import argparse
 import json
 from pathlib import Path
 
-from allocation_analysis import THEMES
 from prepare import ROOT
 from rebake_benches import RESULTS, WORKERS, saved_charts
 
@@ -53,6 +52,7 @@ def ratios(file, baseline):
 def plot(file, dest, baseline):
     from math import log2
 
+    from allocation_analysis import THEMES
     from matplotlib.colors import to_rgb
     from matplotlib.figure import Figure
     from matplotlib.patches import Rectangle
@@ -131,7 +131,9 @@ def plot(file, dest, baseline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--file", type=Path, help="render one comparison file or an archived threads.json"
+        "--file",
+        type=Path,
+        help="render one comparison, including workers-16.json or serial-bulk.json, or an archived threads.json",
     )
     parser.add_argument("--dest", type=Path, default=ROOT / "benches/charts")
     parser.add_argument("--baseline", default="original")

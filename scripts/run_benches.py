@@ -12,13 +12,15 @@ from pathlib import Path
 
 from allocation_bench import CASES, allocations
 from bench import (
-    EIGHT_TRACES,
+    BULK,
+    BULK_WORKERS,
     LOGS,
+    MANY_TRACES,
     THREAD_TRACES,
-    large_trace,
     TRACES,
     Suite,
     cpus,
+    large_trace,
     tree,
     worker_cpus,
     workloads,
@@ -33,6 +35,9 @@ def options(parser):
         "--list", action="store_true", help="list groups, traces and allocation cases"
     )
     build = parser.add_mutually_exclusive_group()
+    build.add_argument(
+        "--chef", action="store_true", help="queue benchmark driver builds with Chef"
+    )
     build.add_argument(
         "--duck",
         action="store_true",
@@ -92,13 +97,13 @@ def options(parser):
     parser.add_argument(
         "--workers",
         type=int,
-        choices=(2, 8),
+        choices=(2, 8, 16),
         help="run only the local and swap traces for this many workers",
     )
     parser.add_argument(
         "--thread-trace",
         action="append",
-        choices=sorted(set(THREAD_TRACES + EIGHT_TRACES)),
+        choices=sorted({*THREAD_TRACES, *MANY_TRACES, BULK}),
         help="select a worker trace, repeatable",
     )
     parser.add_argument("--repeats", type=int, help="growth repeats (default 33)")
@@ -155,13 +160,38 @@ def main(description, comparison, peers):
         )
         print("workload traces", *TRACES)
         print("thread traces", *THREAD_TRACES)
-        print("threads --workers 8", *EIGHT_TRACES)
+        print("threads --workers 8", *MANY_TRACES)
+        print("threads --workers 16", *MANY_TRACES)
+        print("serial-bulk (opt-in, threads --workers 8 --thread-trace serial-bulk)")
         print("allocation cases", *CASES)
         if comparison:
             print("allocators", *peers)
         return
     names = args.names or (["workloads"] if comparison and args.exe else groups)
+    if BULK in names:
+        if (
+            names != [BULK]
+            or args.thread_trace
+            or args.workers not in (None, BULK_WORKERS)
+        ):
+            parser.error("serial-bulk runs alone with eight workers")
+        names, args.workers, args.thread_trace = ["threads"], BULK_WORKERS, [BULK]
+    if BULK in (args.thread_trace or []):
+        if (
+            args.workers != BULK_WORKERS
+            or args.thread_trace != [BULK]
+            or names != ["threads"]
+        ):
+            parser.error(
+                "use serial-bulk or threads --workers 8 --thread-trace serial-bulk"
+            )
+        if args.samples is not None or args.large_samples is not None:
+            parser.error("serial-bulk has a fixed 1 GiB live set")
     if args.freestanding:
+        if args.chef and (args.hpc or args.include_hpc):
+            parser.error(
+                "the provisioned freestanding build needs the compiler's forced include"
+            )
         if set(names) != {"threads"} or platform.machine() != "x86_64" or args.duck:
             parser.error(
                 "--freestanding requires the amd64 threads group and native compiler"
@@ -177,7 +207,7 @@ def main(description, comparison, peers):
     if unknown := set(names) - {*groups, "legacy", "single", "threads", *TRACES}:
         parser.error(f"unknown benchmark {sorted(unknown)}, see --list")
     if "legacy" in names and (
-        args.quick or args.duck or (comparison and args.allocator)
+        args.quick or args.duck or args.chef or (comparison and args.allocator)
     ):
         parser.error("legacy has fixed sizes, build flags and providers")
     if (
@@ -239,10 +269,12 @@ def main(description, comparison, peers):
         parser.error("--thread-trace requires the threads or single group")
     if args.workers and "threads" not in names:
         parser.error("--workers requires the threads group")
-    if args.workers == 8 and args.freestanding:
-        parser.error("eight workers require the hosted driver")
+    if args.workers in (8, 16) and args.freestanding:
+        parser.error("eight and sixteen workers require the hosted driver")
     solo_traces = [trace for trace in THREAD_TRACES if trace.startswith("solo-")]
-    worker_traces = EIGHT_TRACES if args.workers == 8 else THREAD_TRACES
+    worker_traces = MANY_TRACES if args.workers in (8, 16) else THREAD_TRACES
+    if args.thread_trace == [BULK]:
+        worker_traces = [BULK]
     if args.workers == 2:
         worker_traces = [t for t in worker_traces if t not in solo_traces]
     if args.thread_trace:
@@ -256,8 +288,10 @@ def main(description, comparison, peers):
         count = args.workers or 2
         args.worker_cpus = worker_cpus(args.cpu, args.other_cpu, count)
         large = any(map(large_trace, worker_traces))
-        if len(set(args.worker_cpus)) != count or args.samples % count or (
-            large and min(args.samples, args.large_pair_samples) % count
+        if (
+            len(set(args.worker_cpus)) != count
+            or args.samples % count
+            or (large and min(args.samples, args.large_pair_samples) % count)
         ):
             parser.error(
                 f"threads requires {count} distinct CPUs and samples divisible by {count}"

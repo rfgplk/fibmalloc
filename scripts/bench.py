@@ -37,12 +37,16 @@ THREAD_SIZES = {
     **LARGE_SIZES,
 }
 THREAD_TRACES = [
-    f"{mode}-{size}"
-    for size in THREAD_SIZES
-    for mode in ("solo", "dual", "swap")
+    f"{mode}-{size}" for size in THREAD_SIZES for mode in ("solo", "dual", "swap")
 ]
 
-EIGHT_TRACES = [f"{mode}-{size}" for size in THREAD_SIZES for mode in ("many", "swap")]
+MANY_TRACES = [f"{mode}-{size}" for size in THREAD_SIZES for mode in ("many", "swap")]
+BULK = "serial-bulk"
+BULK_WORKERS = 8
+BLOCK_BYTES = 4096
+CHUNK_BYTES = 256 << 20
+CHUNKS = 4
+BULK_BLOCKS = CHUNKS * CHUNK_BYTES // BLOCK_BYTES
 
 TRACES = [
     "tiny16",
@@ -145,6 +149,31 @@ def duck_command(args, name):
         if terms and terms[0] == "build" and terms[-1] == name:
             return ["duck", *terms, "-f"]
     raise ValueError(f"{manifest} has no build for {name}")
+
+
+def chef_command(source, exe, tree, includes, defines, *, native=False):
+    command = [
+        "chef",
+        "build",
+        "--wait",
+        "--no-color",
+        str(source),
+        "--std",
+        "c++23",
+        "--perf",
+        "--fp",
+        "--no-ssp",
+        "--no-lto",
+        "-i",
+        str(tree),
+        "-i",
+        str(includes),
+    ]
+    for define in defines:
+        command.extend(["--def", define])
+    if native:
+        command.extend(["-k", "-s", "--start", str(tree / "start"), "--lib", "gcc"])
+    return [*command, "-o", str(exe.parent), exe.name]
 
 
 def summarize(rows, a):
@@ -286,15 +315,11 @@ def compile_driver(args, program, backend, provisioned, c_api, locks_off=False):
             )
         if backend == "abc" and info["revision"] != ABC:
             raise ValueError(f"{exe} uses a different abcmalloc pin")
-        if (
-            single
-            and backend != "external"
-            and (
-                info.get("thread_safe") != (not locks_off)
-                or info.get("headers") != header_digest(backend)
-            )
-        ):
-            raise ValueError(f"{exe} uses different headers or locking")
+        if program in ("fib_threads", "fib_single") and backend != "external":
+            if info.get("headers") != header_digest(backend):
+                raise ValueError(f"{exe} uses different allocator headers")
+            if single and info.get("thread_safe") != (not locks_off):
+                raise ValueError(f"{exe} uses different locking")
         if native:
             check_static(exe)
         return exe, info
@@ -319,6 +344,11 @@ def compile_driver(args, program, backend, provisioned, c_api, locks_off=False):
         if locks_off:
             flags.extend(single_thread_flags(backend, out))
     source = "fib_threads" if single else program
+    includes = (BUILD / "reference" if backend == "abc" else ROOT) / "src"
+    source = ROOT / "benches" / (source + ".cpp")
+    flags.append("-DMICRON_ABCMALLOC_STD=1")
+    if provisioned:
+        flags.append("-DFIBMALLOC_BENCH_PROVISIONED")
     command = [
         *shlex.split(os.environ.get("CXX", "g++")),
         "-std=c++23",
@@ -326,17 +356,24 @@ def compile_driver(args, program, backend, provisioned, c_api, locks_off=False):
         "-march=native",
         "-w",
         *flags,
-        "-DMICRON_ABCMALLOC_STD=1",
         "-I" + str(tree),
-        *(["-DFIBMALLOC_BENCH_PROVISIONED"] if provisioned else []),
-        "-I" + str((BUILD / "reference" if backend == "abc" else ROOT) / "src"),
-        str(ROOT / "benches" / (source + ".cpp")),
+        "-I" + str(includes),
+        str(source),
         *startup,
         "-o",
         str(exe),
     ]
     if args.duck:
         command = duck_command(args, name)
+    elif args.chef:
+        command = chef_command(
+            source,
+            exe,
+            tree,
+            includes,
+            [flag[2:] for flag in flags if flag.startswith("-D")],
+            native=native,
+        )
     print(f"Building {name}", file=sys.stderr, flush=True)
     subprocess.run(command, cwd=ROOT, check=True, stdout=sys.stderr)
     if native:
@@ -346,7 +383,7 @@ def compile_driver(args, program, backend, provisioned, c_api, locks_off=False):
         "sha256": sha256(exe),
         "micron": MICRON,
         "compiler": subprocess.check_output(
-            ["g++" if args.duck else command[0], "--version"], text=True
+            ["g++" if args.duck or args.chef else command[0], "--version"], text=True
         ).splitlines()[0],
     }
     if not external and program != "fib_tree":
@@ -485,6 +522,49 @@ def large_trace(trace):
     return trace.rpartition("-")[2] in LARGE_SIZES
 
 
+def fill_grants(trace):
+    if trace == BULK:
+        return BULK_BLOCKS // BULK_WORKERS
+    return 1 if large_trace(trace) else 256
+
+
+def bulk_peak(sample):
+    # VmHWM read after join can be smaller than an earlier VmRSS observation.
+    return max(sample["hwm_kib"], sample["retained_kib"], *sample["rss_kib"])
+
+
+def bulk_rss_column(phase):
+    return f"RSS #{phase} MiB" if phase else "RSS fill MiB"
+
+
+def bulk_metrics(samples):
+    for sample in samples:
+        if (
+            sample["workers"] != BULK_WORKERS
+            or sample["n"] != BULK_BLOCKS
+            or sample["block_bytes"] != BLOCK_BYTES
+            or sample["chunk_bytes"] != CHUNK_BYTES
+            or len(sample["chunk_ns"]) != CHUNKS
+            or len(sample["rss_kib"]) != CHUNKS + 1
+            or sample["peak_kib"] != bulk_peak(sample)
+            or min(sample["fill_ns"], *sample["chunk_ns"], *sample["rss_kib"]) <= 0
+            or abs(sum(sample["chunk_ns"]) / BULK_BLOCKS - sample["ns"]) > 0.00051
+        ):
+            raise ValueError("invalid serial/bulk phase counts, times or RSS")
+    return {
+        "fill ms": median(s["fill_ns"] for s in samples) / 1e6,
+        **{
+            f"free {i + 1} ms": median(s["chunk_ns"][i] for s in samples) / 1e6
+            for i in range(CHUNKS)
+        },
+        "free ms": median(sum(s["chunk_ns"]) for s in samples) / 1e6,
+        **{
+            bulk_rss_column(i): median(s["rss_kib"][i] for s in samples) / 1024
+            for i in range(CHUNKS + 1)
+        },
+    }
+
+
 def paired_ratios(pairs, threaded):
     """Divide within each matched round before taking the median."""
     fields = {
@@ -530,11 +610,9 @@ def workloads(suite, traces, group="workloads"):
         if threaded:
             print(f"Thread round {pair + 1}/{args.pairs}", file=sys.stderr, flush=True)
         for index, trace in enumerate(traces):
-            count = (
-                min(args.samples, args.large_pair_samples)
-                if large_trace(trace)
-                else args.samples
-            )
+            count = BULK_BLOCKS if trace == BULK else args.samples
+            if large_trace(trace):
+                count = min(count, args.large_pair_samples)
             order = rotate(profiles, pair + index)
             row = {
                 "trace": trace,
@@ -560,11 +638,20 @@ def workloads(suite, traces, group="workloads"):
                 expected = 1 if trace.startswith("solo-") else len(pins)
                 if threaded and result["workers"] != expected:
                     raise ValueError(f"{profile}: wrong worker count for {trace}")
+                if trace == BULK:
+                    result["hwm_kib"] = result["peak_kib"]
+                    result["peak_kib"] = bulk_peak(result)
                 row[profile] = result
             rows.append(row)
 
     for trace in traces:
         paired = [r for r in rows if r["trace"] == trace]
+        bulk = trace == BULK
+        section = "warm workloads, median per process, latency in ticks"
+        if threaded:
+            section = "worker pairs, percentiles in ticks unless marked ns"
+        if bulk:
+            section = "serial/bulk, per free, percentiles in ticks unless marked ns"
         for profile in profiles:
             samples = [
                 dict(
@@ -590,9 +677,7 @@ def workloads(suite, traces, group="workloads"):
 
             yield suite.record(
                 group,
-                "worker pairs, percentiles in ticks unless marked ns"
-                if threaded
-                else "warm workloads, median per process, latency in ticks",
+                section,
                 trace,
                 profile,
                 samples[0]["n"],
@@ -611,12 +696,16 @@ def workloads(suite, traces, group="workloads"):
                     "ns/op": mid("ns"),
                     **events,
                     **(
-                        {"CPU ns/op": mid("cpu_ns"), "M pairs/s": 1000 / mid("ns")}
+                        {
+                            "CPU ns/op": mid("cpu_ns"),
+                            "M frees/s" if bulk else "M pairs/s": 1000 / mid("ns"),
+                        }
                         if threaded
                         else {}
                     ),
                     "peak KiB": mid("peak_kib"),
                     "end KiB": mid("retained_kib"),
+                    **(bulk_metrics(samples) if bulk else {}),
                 },
                 other_cpu=args.other_cpu,
                 samples=samples,
@@ -650,7 +739,7 @@ def workloads(suite, traces, group="workloads"):
                     "slowest worker boot and cold fill (N grants each), summed faults",
                     trace,
                     profile,
-                    1 if large_trace(trace) else 256,
+                    fill_grants(trace),
                     {
                         "boot us": mid("boot_ns") / 1000,
                         "boot faults": mid("boot_minflt"),
@@ -694,7 +783,7 @@ def workloads(suite, traces, group="workloads"):
             if group == "single"
             else ("16 MiB per worker" if args.hpc else "default"),
             "cpus": pins[:1] if group == "single" else pins,
-            "samples": args.samples,
+            "samples": BULK_BLOCKS if traces == [BULK] else args.samples,
             "pairs": args.pairs,
             "kernel": platform.release(),
             "cpu_model": cpu_model(),
@@ -705,7 +794,9 @@ def workloads(suite, traces, group="workloads"):
         }
         name = "provisioned" if args.hpc else "default"
         if threaded:
-            prefix = "threads-8" if len(pins) == 8 else group
+            prefix = f"threads-{len(pins)}" if len(pins) > 2 else group
+            if traces == [BULK]:
+                prefix = BULK
             name = prefix + "-" + name
         if suffix:
             name += "-no-locks"

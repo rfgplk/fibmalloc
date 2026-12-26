@@ -2,7 +2,7 @@
 
 <!-- bench:date -->
 
-## Allocation on 24 December 2026
+## Allocation on 26 December 2026
 
 <!-- /bench:date -->
 
@@ -13,22 +13,34 @@ The [comparison](../../README.md#comparison) starts with the main thread, first 
 | Main thread, locking on and off | [Medians](single.bbench) | [JSON](single.json) |
 | Two workers | [Medians](workers-2.bbench) | [JSON](workers-2.json) |
 | Eight workers | [Medians](workers-8.bbench) | [JSON](workers-8.json) |
+| Sixteen workers | [Medians](workers-16.bbench) | [JSON](workers-16.json) |
+| Eight workers, serial/bulk | [Medians](serial-bulk.bbench) | [JSON](serial-bulk.json) |
 | Two freestanding workers | [Medians](workers-native.bbench) | [JSON](workers-native.json) |
 
-The latency charts show medians and p99.9 times in nanoseconds. Each column uses the fastest allocator in that column as the color reference. Expand each [comparison](../../README.md#comparison) for hardware core cycles per pair. The summaries include the raw TSC percentiles.
+The latency tables show medians and p99.9 times in nanoseconds. Each column uses the fastest allocator in that column as the color reference. Expand each [warm comparison](../../README.md#comparison) for hardware core cycles per pair. The summaries include the raw TSC percentiles.
 
 ![Latency on the main thread with locking enabled](../charts/single.svg)
 
 ![Latency on the main thread with locking disabled](../charts/single-no-locks.svg)
 
 <details>
-<summary>Two- and eight-worker latency charts</summary>
+<summary>Local and cross-thread latency with 2, 8 and 16 workers</summary>
 
 ![Local and cross-thread latency with two workers](../charts/workers-2.svg)
 
 ![Local and cross-thread latency with eight workers](../charts/workers-8.svg)
 
+![Local and cross-thread latency with sixteen workers](../charts/workers-16.svg)
+
 </details>
+
+## Serial/bulk
+
+Eight workers fill 1 GiB with 4 KiB requests and then release it in four synchronized 256 MiB batches. The [driver](../fib_threads.cpp) records time and resident memory at each stage. The [measurement procedure](../../README.md#serialbulk-measurements) describes the timers and checks.
+
+![Eight-worker fill, batch times and free latency](../charts/serial-bulk.svg)
+
+![Resident memory after the fill and each release](../charts/serial-bulk-memory.svg)
 
 ## Many senders, one owner
 
@@ -38,9 +50,9 @@ In the [contention test](../fib_contention.cpp), three or seven threads free 32-
 
 | Senders | Objects | p50 TSC | p99.9 TSC | Sender cycles/free | Instructions/free | Elapsed ns/free |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3 | 8,192 | 123 | 1,443 | 330.3 | 170.4 | 2,398.4 |
-| 7 | 8,192 | 126 | 7,482 | 465.8 | 173.5 | 16,482.6 |
-| 7 | 512 | 93 | 3,426 | 456.7 | 117.3 | 485,894.5 |
+| 3 | 8,192 | 123 | 1,416 | 333.6 | 171.3 | 2,986.0 |
+| 7 | 8,192 | 129 | 6,891 | 483.0 | 181.7 | 5,785.8 |
+| 7 | 512 | 96 | 3,594 | 526.5 | 119.9 | 249,550.8 |
 
 <!-- /bench:contention -->
 

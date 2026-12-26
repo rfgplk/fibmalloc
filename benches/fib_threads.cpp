@@ -72,7 +72,7 @@ struct alignas(64) lane {
 #if defined(FIBMALLOC_BENCH_SINGLE)
 constexpr unsigned capacity = 1;
 #elif __STDC_HOSTED__
-constexpr unsigned capacity = 8;
+constexpr unsigned capacity = 16;
 #else
 constexpr unsigned capacity = 2;
 #endif
@@ -101,6 +101,80 @@ release(void *p)
   abc::dealloc(static_cast<byte *>(p));
 #endif
 }
+
+#if __STDC_HOSTED__ && !defined(FIBMALLOC_BENCH_SINGLE)
+constexpr unsigned bulk_workers = 8, block_bytes = 4096, chunk_bytes = 256u << 20;
+constexpr unsigned chunks = 4, chunk_slots = chunk_bytes / block_bytes / bulk_workers;
+constexpr unsigned bulk_slots = chunks * chunk_slots;
+static_assert(bulk_slots * block_bytes * bulk_workers == 1u << 30);
+
+struct alignas(64) bulk_lane {
+  void *items[bulk_slots];
+  tick_count start[chunks + 1], finish[chunks + 1];
+};
+
+bulk_lane bulk_lanes[bulk_workers];
+unsigned rss[chunks + 1];
+
+void
+serial_bulk(unsigned id, std::barrier<> &sync, hardware_counters &pmu, const usage &boot)
+{
+  auto &local = lanes[id];
+  auto &bulk = bulk_lanes[id];
+  usage start{}, end{};
+  // Phase zero fills the entire live set. Snapshot RSS with all owners still alive
+  // and parked between phases, outside both the wall and CPU timers.
+  for ( unsigned phase = 0; phase <= chunks; ++phase ) {
+    if ( phase ) {
+      read_usage(start);
+      pmu.start();
+    }
+    const auto cpu = cpu_ns();
+    bulk.start[phase] = monotonic_ns();
+    if ( !phase ) {
+      for ( unsigned i = 0; i < bulk_slots; ++i ) {
+        auto *p = static_cast<volatile unsigned char *>(bulk.items[i] = obtain(block_bytes));
+        p[block_bytes - 1] = static_cast<unsigned char>(i + id);
+      }
+    } else {
+      for ( unsigned i = (phase - 1) * chunk_slots; i < phase * chunk_slots; ++i ) {
+        void *p = bulk.items[i];
+        if ( static_cast<volatile unsigned char *>(p)[block_bytes - 1] != static_cast<unsigned char>(i + id) ) stop_worker();
+        const auto begin = ticks();
+        release(p);
+        local.latency.add(ticks() - begin);
+      }
+    }
+    bulk.finish[phase] = monotonic_ns();
+    if ( phase ) {
+      local.cpu += cpu_ns() - cpu;
+      // Re-enabling the event group accumulates counts across all four frees.
+      local.pmu = pmu.stop();
+      read_usage(end);
+      local.faults += end.ru_minflt - start.ru_minflt;
+      local.switches += end.ru_nivcsw - start.ru_nivcsw;
+    } else {
+      read_usage(end);
+      local.cold = bulk.finish[0] - bulk.start[0];
+      local.cold_faults = end.ru_minflt - boot.ru_minflt;
+    }
+    sync.arrive_and_wait();
+    if ( !id ) rss[phase] = status_kib("VmRSS:");
+    sync.arrive_and_wait();
+  }
+}
+
+tick_count
+phase_ns(unsigned phase)
+{
+  auto start = bulk_lanes[0].start[phase], finish = bulk_lanes[0].finish[phase];
+  for ( const auto &worker : bulk_lanes ) {
+    start = std::min(start, worker.start[phase]);
+    finish = std::max(finish, worker.finish[phase]);
+  }
+  return finish - start;
+}
+#endif
 
 }      // namespace
 
@@ -134,18 +208,19 @@ main(int argc, char **argv, char **)
 #endif
     return 0;
   }
-  if ( argc != 6 && !(capacity == 8 && argc == 12) ) return 2;
+  if ( argc != 6 && !(capacity == 16 && (argc == 12 || argc == 20)) ) return 2;
   const char *trace = argv[1];
+  const bool bulk = capacity == 16 && argc == 12 && !runtime::strcmp(trace, "serial-bulk");
 #ifdef FIBMALLOC_BENCH_SINGLE
   if ( runtime::strncmp(trace, "solo-", 5) ) return 2;
   constexpr bool exchange = false;
   constexpr unsigned workers = 1;
 #else
   const bool exchange = !runtime::strncmp(trace, "swap-", 5);
-  const unsigned workers = argc == 12 ? 8 : !runtime::strncmp(trace, "solo-", 5) ? 1 : 2;
-  if ( !exchange && workers > 1 && runtime::strncmp(trace, workers == 8 ? "many-" : "dual-", 5) ) return 2;
+  const unsigned workers = argc > 6 ? unsigned(argc - 4) : !runtime::strncmp(trace, "solo-", 5) ? 1 : 2;
+  if ( !bulk && !exchange && workers > 1 && runtime::strncmp(trace, workers > 2 ? "many-" : "dual-", 5) ) return 2;
 #endif
-  const char *size = trace + 5;
+  const char *size = bulk ? "4k" : trace + 5;
   const unsigned fixed = !runtime::strcmp(size, "32")     ? 32
                          : !runtime::strcmp(size, "4k")   ? 4096
                          : !runtime::strcmp(size, "64k")  ? 65536
@@ -155,6 +230,9 @@ main(int argc, char **argv, char **)
   const unsigned batch = fixed > (1u << 20) ? 1 : max_batch;
   const unsigned total = number(argv[2]);
   if ( (!fixed && runtime::strcmp(size, "mixed")) || !total || total % workers ) return 2;
+#if __STDC_HOSTED__ && !defined(FIBMALLOC_BENCH_SINGLE)
+  if ( bulk && total != bulk_slots * bulk_workers ) return 2;
+#endif
   const unsigned seed = number(argv[3]);
   int cpus[capacity]{};
   for ( unsigned i = 0; i < workers; ++i ) {
@@ -195,12 +273,15 @@ main(int argc, char **argv, char **)
 #endif
     local.boot = monotonic_ns() - t;
     read_usage(boot);
+    local.boot_faults = boot.ru_minflt - before.ru_minflt;
     sync.arrive_and_wait();
+#if __STDC_HOSTED__ && !defined(FIBMALLOC_BENCH_SINGLE)
+    if ( bulk ) return serial_bulk(id, sync, pmu, boot);
+#endif
     const auto fill = monotonic_ns();
     for ( unsigned i = 0; i < batch; ++i ) local.items[i] = obtain(request());
     local.cold = monotonic_ns() - fill;
     read_usage(cold);
-    local.boot_faults = boot.ru_minflt - before.ru_minflt;
     local.cold_faults = cold.ru_minflt - boot.ru_minflt;
 
     unsigned bank = id;
@@ -294,9 +375,23 @@ main(int argc, char **argv, char **)
     have_instructions &= c.instructions != 0;
   }
   if ( !have_instructions ) instructions = 0;
-  const auto elapsed = a.finish - a.start;
+  auto elapsed = a.finish - a.start;
 #if __STDC_HOSTED__
-  std::printf("{\"n\":%llu,\"workers\":%u,\"p50\":%llu,\"p99\":%llu,\"p999\":%llu,\"max\":%llu,\"ns\":%.3f,\"cpu_ns\":%.3f,"
+  std::printf("{");
+#ifndef FIBMALLOC_BENCH_SINGLE
+  if ( bulk ) {
+    std::printf("\"block_bytes\":%u,\"chunk_bytes\":%u,\"fill_ns\":%llu,\"chunk_ns\":[", block_bytes, chunk_bytes, phase_ns(0));
+    for ( unsigned i = 1; i <= chunks; ++i ) {
+      const auto duration = phase_ns(i);
+      elapsed += duration;
+      std::printf("%s%llu", i == 1 ? "" : ",", duration);
+    }
+    std::printf("],\"rss_kib\":[%u", rss[0]);
+    for ( unsigned i = 1; i <= chunks; ++i ) std::printf(",%u", rss[i]);
+    std::printf("],");
+  }
+#endif
+  std::printf("\"n\":%llu,\"workers\":%u,\"p50\":%llu,\"p99\":%llu,\"p999\":%llu,\"max\":%llu,\"ns\":%.3f,\"cpu_ns\":%.3f,"
               "\"peak_kib\":%u,\"retained_kib\":%u,\"minflt\":%ld,\"involuntary\":%ld,\"boot_ns\":%llu,\"boot_minflt\":%ld,"
               "\"cold_ns\":%llu,\"cold_minflt\":%ld,\"cycles\":%llu,\"instructions\":%llu,\"coverage_ppm\":%llu}\n",
               h.count, workers, h.percentile(500), h.percentile(990), h.percentile(999), h.maximum, double(elapsed) / total,

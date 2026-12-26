@@ -14,20 +14,19 @@ from datetime import date
 from math import floor, log10
 from pathlib import Path
 from statistics import median
-from xml.sax.saxutils import escape
 
 import bench
 import profile_bitmap
 import profile_contention
 import run_vs
-from bench_table import human
+from bench_table import human, svg_table
 from prepare import ABC, BUILD, MICRON, ROOT, header_digest
 
 RESULTS = ROOT / "benches/results"
 CHARTS = ROOT / "benches/charts"
 ROUNDS = 7
 FIRST_SEED = 902314
-SAMPLES = {1: 1_000_000, 2: 65536, 8: 65536}
+SAMPLES = {1: 1_000_000, 2: 65536, 8: 65536, 16: 65536}
 LARGE_SAMPLES = 4096
 SIZES = bench.THREAD_SIZES
 NS = ("p50 ns", "p99.9 ns")
@@ -57,15 +56,17 @@ LABELS = {
 }
 # One main-thread capture contains both locking modes.
 MODES = {
-    "locked": ("Single Threaded (with locking)", "single", ("solo",), PROFILES),
+    "locked": ("Single thread, locking on", "single", ("solo",), PROFILES),
     "unlocked": (
-        "Single Threaded (locking OFF)",
+        "Single thread, locking off",
         "single",
         ("solo",),
         tuple(p + "-single" for p in PROFILES[:3]),
     ),
-    "two": ("Two Worker", "workers-2", ("dual", "swap"), PROFILES),
-    "eight": ("8 Worker", "workers-8", ("many", "swap"), PROFILES),
+    "two": ("2 threads", "workers-2", ("dual", "swap"), PROFILES),
+    "eight": ("8 threads", "workers-8", ("many", "swap"), PROFILES),
+    "sixteen": ("16 threads", "workers-16", ("many", "swap"), PROFILES),
+    "bulk": ("8 threads, serial/bulk", bench.BULK, ("serial",), PROFILES),
     "native": (
         "Freestanding results",
         "workers-native",
@@ -73,7 +74,18 @@ MODES = {
         ("fib", "abc"),
     ),
 }
-WORKERS = {"single": 1, "workers-2": 2, "workers-8": 8, "workers-native": 2}
+WORKERS = {
+    "single": 1,
+    "workers-2": 2,
+    "workers-8": 8,
+    "workers-16": 16,
+    bench.BULK: bench.BULK_WORKERS,
+    "workers-native": 2,
+}
+
+
+def sizes(mode):
+    return {"bulk": "4 KiB frees"} if mode == "bulk" else SIZES
 
 
 def label(profile):
@@ -81,17 +93,19 @@ def label(profile):
     return LABELS.get(key, key)
 
 
-def capture(directory, cpu, other_cpu):
+def capture(directory, cpu, other_cpu, chef=False):
     env = {**bench.process_env(), "GLIBC_TUNABLES": "glibc.pthread.rseq=0"}
-    pins = bench.worker_cpus(cpu, other_cpu, 8)
+    pins = bench.worker_cpus(cpu, other_cpu, max(WORKERS.values()))
 
-    def run(script, *args, extra_env=None):
+    def run(script, *args, small=True, extra_env=None, reuse=False):
+        build = ["--no-build"] if reuse else ["--chef"] if chef else []
         subprocess.run(
             [
                 ROOT / "scripts/guarded.sh",
-                "--small",
+                *(["--small"] if small else []),
                 sys.executable,
                 ROOT / "scripts" / script,
+                *build,
                 *map(str, args),
             ],
             cwd=ROOT,
@@ -108,8 +122,8 @@ def capture(directory, cpu, other_cpu):
             return None
         # Each profile contributes warm and cold rows. Each peer also has a paired ratio row.
         expected = sum(
-            len(ops) * len(SIZES) * (3 * len(profiles) - 1)
-            for _, file, ops, profiles in MODES.values()
+            len(ops) * len(sizes(mode)) * (3 * len(profiles) - 1)
+            for mode, (_, file, ops, profiles) in MODES.items()
             if file == name
         )
         if len(rows) != expected:
@@ -126,11 +140,17 @@ def capture(directory, cpu, other_cpu):
         return rows
 
     captures = {}
+    built_threads = False
     for name, count in WORKERS.items():
         dest = directory / (name + ".jsonl")
         records = saved(dest, name)
         if records is None:
-            args = ["single"] if count == 1 else ["threads", "--workers", count]
+            hosted_threads = count > 1 and name != "workers-native"
+            if name == bench.BULK:
+                args = [bench.BULK]
+            else:
+                args = ["single"] if count == 1 else ["threads", "--workers", count]
+                args += ["--samples", SAMPLES[count], "--large-samples", LARGE_SAMPLES]
             if name == "workers-native":
                 args += ["--freestanding", "--allocator", "abc"]
             else:
@@ -142,14 +162,21 @@ def capture(directory, cpu, other_cpu):
             run(
                 "run_vs.py",
                 *args,
-                "--cpu", cpu,
-                "--other-cpu", other_cpu,
-                "--pairs", ROUNDS,
-                "--first-seed", FIRST_SEED,
-                "--samples", SAMPLES[count],
-                "--large-samples", LARGE_SAMPLES,
-                "--json", "--output", dest,
+                "--cpu",
+                cpu,
+                "--other-cpu",
+                other_cpu,
+                "--pairs",
+                ROUNDS,
+                "--first-seed",
+                FIRST_SEED,
+                "--json",
+                "--output",
+                dest,
+                small=count < 16 and name != bench.BULK,
+                reuse=hosted_threads and built_threads,
             )
+            built_threads |= hosted_threads
             records = [json.loads(line) for line in dest.read_text().splitlines()]
         stamp = date.fromtimestamp(dest.stat().st_mtime).isoformat()
         for row in records:
@@ -158,10 +185,23 @@ def capture(directory, cpu, other_cpu):
         captures[name] = records
     probe = directory / "bitmap.json"
     if not probe.is_file():
-        run("profile_bitmap.py", "--json", probe, extra_env={"ABCMALLOC_BENCH_CPU": str(cpu)})
+        run(
+            "profile_bitmap.py",
+            "--json",
+            probe,
+            extra_env={"ABCMALLOC_BENCH_CPU": str(cpu)},
+        )
     contention = directory / "contention.json"
     if not contention.is_file():
-        run("profile_contention.py", "--cpus", *pins, "--rounds", ROUNDS, "--json", contention)
+        run(
+            "profile_contention.py",
+            "--cpus",
+            *pins[:8],
+            "--rounds",
+            ROUNDS,
+            "--json",
+            contention,
+        )
     return captures, json.loads(probe.read_text()), json.loads(contention.read_text())
 
 
@@ -173,7 +213,7 @@ def measurements(captures):
         if not rows or "samples" not in rows[0]:
             raise ValueError(f"Missing initial measurements for {file}")
     stamp = captures["single"][0]["measured"]
-    cpus = captures["workers-8"][0]["cpus"]
+    cpus = captures["workers-16"][0]["cpus"]
     headers = header_digest("fib")
     for mode, (_, file, ops, profiles) in MODES.items():
         count = WORKERS[file]
@@ -182,7 +222,7 @@ def measurements(captures):
             (op + "-" + size, bench.LABELS.get(p, p)): (mode, op, size, p)
             for p in profiles
             for op in ops
-            for size in SIZES
+            for size in sizes(mode)
         }
         for row in captures[file]:
             key = required.get((row["op"], row["impl"]))
@@ -190,8 +230,11 @@ def measurements(captures):
                 continue
             metrics = row["metrics"]
             large = key[2] in bench.LARGE_SIZES
+            n = LARGE_SAMPLES if large else SAMPLES[count]
+            if mode == "bulk":
+                n = bench.BULK_BLOCKS
             if "boot us" in metrics:
-                if key in cold or row["n"] != (1 if large else 256):
+                if key in cold or row["n"] != bench.fill_grants(row["op"]):
                     raise ValueError(f"Bad cold measurements for {key}")
                 cold[key] = metrics
             elif "peak RSS" in metrics:
@@ -210,9 +253,13 @@ def measurements(captures):
                 or len(set(row["cpus"])) != count
                 or row["cpus"] != cpus[:count]
                 or len(row["clock"]) != 5
-                or row["n"] != (LARGE_SAMPLES if large else SAMPLES[count])
+                or row["n"] != n
             ):
                 raise ValueError(f"Inconsistent rounds for {key}")
+            if mode == "bulk":
+                for column, value in bench.bulk_metrics(samples).items():
+                    if metrics.get(column) != value:
+                        raise ValueError(f"Incorrect {column} for {key}")
             for i, sample in enumerate(samples):
                 if (
                     sample["pair"] != i
@@ -223,7 +270,10 @@ def measurements(captures):
                     or not 0 < sample["p50"] <= sample["p99"] <= sample["p999"]
                 ):
                     raise ValueError(f"Unmatched sample for {key}, round {i}")
-                if sample.get("cycles", 0) <= 0 or not 0 < sample.get("coverage_ppm", 0) <= 1_000_000:
+                if (
+                    sample.get("cycles", 0) <= 0
+                    or not 0 < sample.get("coverage_ppm", 0) <= 1_000_000
+                ):
                     raise ValueError(
                         f"Missing or incomplete user-space core cycles for {key}, round {i}. "
                         "Check perf_event_open access and hardware counter availability."
@@ -268,6 +318,7 @@ def measurements(captures):
                 ("cpu_ns", "CPU ns/op", 1),
                 ("cycles", "core cycles/op", samples[0]["n"]),
                 ("peak_kib", "peak KiB", 1),
+                ("retained_kib", "end KiB", 1),
                 ("boot_ns", "boot us", 1000),
                 ("cold_ns", "cold us", 1000),
                 ("boot_minflt", "boot faults", 1),
@@ -304,17 +355,31 @@ def comparison(values, mode, metrics, *, relative=False):
         return f"{value:,.1f}" if timing else f"{value:,.0f}"
 
     parts = []
+    if mode == "bulk":
+        headings = ["Peer" if relative else "Allocator"]
+        headings.extend(
+            ["CPU / free", "Elapsed / free"] if timing else ["p50", "p99.9"]
+        )
+        rows = []
+        for profile in profiles:
+            m = values[mode, "serial", "bulk", profile]
+            rows.append([name(profile), *(format_value(m[key]) for key in metrics)])
+        return table(headings, rows)
     for op in ops:
         if op != "solo":
-            parts.append("**Cross-thread frees**" if op == "swap" else "**Local frees**")
+            parts.append(
+                "**Cross-thread frees**" if op == "swap" else "**Local frees**"
+            )
         headings = ["Peer" if relative else "Allocator"]
-        headings.extend(size if timing else size + "<br>p50 / p99.9" for size in SIZES.values())
+        caption = "CPU / elapsed" if timing else "p50 / p99.9"
+        headings.extend(f"{size}<br><sub>{caption}</sub>" for size in SIZES.values())
         rows = []
         for profile in profiles:
             cells = [name(profile)]
             for size in SIZES:
                 m = values[mode, op, size, profile]
-                cells.append(" / ".join(format_value(m[key]) for key in metrics))
+                first, second = (format_value(m[key]) for key in metrics)
+                cells.append(f"**{first}**<br>{second}")
             rows.append(cells)
         parts.append(table(headings, rows))
     return "\n\n".join(parts)
@@ -327,6 +392,7 @@ def startup(warm, cold):
         ("unlocked", "1, locking off"),
         ("two", "2"),
         ("eight", "8"),
+        ("sixteen", "16"),
     ):
         _, _, ops, profiles = MODES[mode]
         for profile in profiles[:3]:
@@ -389,16 +455,30 @@ def contention_profile(first, probe):
             or min(r["cycles"], r["insn"], r["ns"]) <= 0
             for r in case
         ):
-            raise ValueError(f"Bad contention data for {senders} senders and {batch} frees")
-        rows.append([
-            str(senders),
-            f"{batch:,}",
-            *(f"{median(r[key] for r in case):,.0f}" for key in ("p50", "p999")),
-            *(f"{median(r[key] for r in case):,.1f}" for key in ("cycles", "insn", "ns")),
-        ])
+            raise ValueError(
+                f"Bad contention data for {senders} senders and {batch} frees"
+            )
+        rows.append(
+            [
+                str(senders),
+                f"{batch:,}",
+                *(f"{median(r[key] for r in case):,.0f}" for key in ("p50", "p999")),
+                *(
+                    f"{median(r[key] for r in case):,.1f}"
+                    for key in ("cycles", "insn", "ns")
+                ),
+            ]
+        )
     return table(
-        ["Senders", "Objects", "p50 TSC", "p99.9 TSC", "Sender cycles/free",
-         "Instructions/free", "Elapsed ns/free"],
+        [
+            "Senders",
+            "Objects",
+            "p50 TSC",
+            "p99.9 TSC",
+            "Sender cycles/free",
+            "Instructions/free",
+            "Elapsed ns/free",
+        ],
         rows,
     )
 
@@ -433,11 +513,18 @@ def environment(captures):
     stamp = date.fromisoformat(first["measured"]).strftime("%-d %B %Y")
     compiler = first["build"]["compiler"]
     model = cpu_model(captures)
-    pins = ", ".join(str(c) for c in captures["workers-8"][0]["cpus"])
+    pins = ", ".join(str(c) for c in captures["workers-16"][0]["cpus"])
     digest = first["build"]["headers"][:12]
+    chef = first["build"]["command"][0] == "chef"
+    recipe = (
+        "Add `--chef` to reproduce the queued builds with `--perf --fp --no-ssp --no-lto`. "
+        if chef
+        else ""
+    )
     return (
         f"The {stamp} measurements used {model} and `{compiler}`. "
-        f"The eight workers used logical CPUs {pins}. The smaller runs used the first one or two of these CPUs. "
+        f"{recipe}"
+        f"The 16 workers used logical CPUs {pins}. Smaller runs used the first one, two or eight CPUs in that order. "
         f"All fibmalloc builds used the same [headers](src) (SHA-256 prefix `{digest}`). "
         f"Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/{ABC}) used their inline C++ APIs. "
         "The runner verified the `malloc` and `free` bindings for all nine external allocators."
@@ -464,83 +551,88 @@ def replace(text, key, value):
 
 
 def chart(warm, mode, *, cycles=False):
-    """Render a self-contained heatmap against GitHub's dark background."""
     title, _, ops, profiles = MODES[mode]
-    metric = "User-mode core cycles per pair" if cycles else "Latency per pair in nanoseconds"
-    n = len(SIZES)
-    x0, width, row = 211, 1160, 34
-    panel = 90 + row * len(profiles)
-    height = 88 + panel * len(ops)
-    svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img">',
-        f"<title>{title} · {metric}</title>",
-        "<desc>Median of seven matched rounds. Lower is better. Each column has its own minimum, highlighted in green.</desc>",
-        "<style>text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'DejaVu Sans', sans-serif; font-variant-numeric: tabular-nums }</style>",
-        '<rect width="100%" height="100%" rx="12" fill="#0d1117"/>',
-        f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="12" fill="none" stroke="#30363d"/>',
-    ]
+    metric = (
+        "User-mode core cycles per pair"
+        if cycles
+        else "Latency per pair in nanoseconds"
+    )
+    metrics = (
+        [("core cycles/op", "Mean core cycles")]
+        if cycles
+        else [
+            ("p50 ns", "p50 · median"),
+            ("p99.9 ns", "p99.9 · tail"),
+        ]
+    )
+    panels = []
+    for op in ops:
+        groups = []
+        for key, caption in metrics:
+            columns = [
+                (heading, int(cycles), [warm[mode, op, size, p][key] for p in profiles])
+                for size, heading in SIZES.items()
+            ]
+            groups.append((caption, columns))
+        panels.append(("Cross-thread frees" if op == "swap" else "Local frees", groups))
+    return svg_table(title, metric, list(map(label, profiles)), panels)
 
-    def text(x, y, value, size=17, *, color="#f0f6fc", bold=False, center=False):
-        anchor = "middle" if center else "start"
-        weight = 700 if bold else 400
-        svg.append(
-            f'<text x="{x}" y="{y}" text-anchor="{anchor}" font-size="{size}" '
-            f'font-weight="{weight}" fill="{color}">{escape(value)}</text>'
-        )
 
-    def box(x, y, w, h, color):
-        svg.append(
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="{color}"/>'
-        )
+def bulk_chart(warm, *, memory=False):
+    title, _, _, profiles = MODES["bulk"]
 
-    text(22, 34, title, 23, bold=True)
-    text(22, 61, metric, 16, color="#b1bac4")
-    palette = [
-        (1, "Best", "#125239"),
-        (1.25, "≤1.25×", "#16372f"),
-        (1.5, "≤1.5×", "#182d41"),
-        (2, "≤2×", "#272e39"),
-        (float("inf"), ">2×", "#462b1c"),
-    ]
-    text(696, 27, "Relative to the fastest in each column", 15, color="#b1bac4")
-    for i, (_, legend, fill) in enumerate(palette):
-        x = 696 + i * 89
-        box(x, 36, 84, 28, fill)
-        text(x + 42, 55, legend, 15, center=True)
-    metrics = [("core cycles/op", "Mean core cycles")] if cycles else [
-        ("p50 ns", "p50 · median"),
-        ("p99.9 ns", "p99.9 · tail"),
-    ]
-    span = (width - x0 - 17) // len(metrics)
-    step = (span - 6) // n
-    for panel_index, op in enumerate(ops):
-        y = 81 + panel_index * panel
-        heading = "Cross-thread frees" if op == "swap" else "Local frees"
-        text(22, y + 23, heading, 17, color="#79c0ff", bold=True)
-        text(22, y + 52, "Allocator", 16, color="#b1bac4")
-        for group, (key, caption) in enumerate(metrics):
-            start = x0 + group * span
-            box(start, y, step * n - 4, 30, "#21262d")
-            text(start + (step * n - 4) // 2, y + 21, caption, 17, bold=True, center=True)
-            for column, (size, label_text) in enumerate(SIZES.items()):
-                x = start + step * column
-                center = x + (step - 4) // 2
-                text(center, y + 52, label_text, 16, color="#c9d1d9", center=True)
-                values = [warm[mode, op, size, p][key] for p in profiles]
-                best = min(values)
-                for i, value in enumerate(values):
-                    top = y + 63 + i * row
-                    fill = next(c for limit, _, c in palette if value <= limit * best)
-                    box(x, top, step - 4, row - 4, fill)
-                    number = f"{value:,.1f}" if cycles else f"{value:,.0f}"
-                    font = min(17, int((step - 9) / (0.65 * len(number))))
-                    text(center, top + 21, number, font, bold=value == best, center=True)
-        for i, profile in enumerate(profiles):
-            top = y + 63 + i * row
-            if not i:
-                box(12, top, 4, row - 4, "#58a6ff")
-            text(23, top + 21, label(profile), 16, color="#79c0ff" if not i else "#e6edf3", bold=not i)
-    return "\n".join([*svg, "</svg>", ""])
+    def column(heading, key, digits=1, divisor=1):
+        values = [warm["bulk", "serial", "bulk", p][key] / divisor for p in profiles]
+        return heading, digits, values
+
+    if memory:
+        groups = [
+            (
+                "RSS in MiB by remaining live payload",
+                [
+                    column(
+                        f"{(bench.CHUNKS - i) * (bench.CHUNK_BYTES >> 20):,} MiB",
+                        bench.bulk_rss_column(i),
+                    )
+                    for i in range(bench.CHUNKS + 1)
+                ],
+            ),
+            (
+                "Process RSS · MiB",
+                [
+                    column("Peak", "peak KiB", 1, 1024),
+                    column("After join", "end KiB", 1, 1024),
+                ],
+            ),
+        ]
+        subtitle = "Resident memory after filling and after each release"
+    else:
+        groups = [
+            ("Fill · ms", [column("1 GiB", "fill ms")]),
+            (
+                "Release time · ms",
+                [
+                    *(
+                        column(f"Free {i}", f"free {i} ms", 2)
+                        for i in range(1, bench.CHUNKS + 1)
+                    ),
+                    column("All four", "free ms", 2),
+                ],
+            ),
+            (
+                "Latency · ns/free",
+                [column("p50", "p50 ns", 0), column("p99.9", "p99.9 ns", 0)],
+            ),
+            ("Per free", [column("Cycles", "core cycles/op")]),
+        ]
+        subtitle = "1 GiB in 4 KiB blocks · four consecutive 256 MiB releases"
+    return svg_table(
+        title,
+        subtitle,
+        list(map(label, profiles)),
+        [("Serial/bulk", groups)],
+        ranked=not memory,
+    )
 
 
 def chart_stem(mode):
@@ -552,8 +644,12 @@ def comparison_images(warm, modes, directory):
     images = {}
     for mode in modes:
         stem = chart_stem(mode)
-        images[directory / (stem + ".svg")] = chart(warm, mode)
-        images[directory / (stem + "-cycles.svg")] = chart(warm, mode, cycles=True)
+        if mode == "bulk":
+            images[directory / (stem + ".svg")] = bulk_chart(warm)
+            images[directory / (stem + "-memory.svg")] = bulk_chart(warm, memory=True)
+        else:
+            images[directory / (stem + ".svg")] = chart(warm, mode)
+            images[directory / (stem + "-cycles.svg")] = chart(warm, mode, cycles=True)
     return images
 
 
@@ -570,11 +666,13 @@ def saved_charts(paths, directory):
         for mode in modes:
             _, _, ops, profiles = MODES[mode]
             for op in ops:
-                for size in SIZES:
+                for size in sizes(mode):
                     for profile in profiles:
                         key = f"{op}-{size}", bench.LABELS.get(profile, profile)
                         if key not in metrics or "core cycles/op" not in metrics[key]:
-                            raise ValueError(f"Missing comparison or core cycles for {key} in {path}")
+                            raise ValueError(
+                                f"Missing comparison or core cycles for {key} in {path}"
+                            )
                         warm[mode, op, size, profile] = metrics[key]
         images.update(comparison_images(warm, modes, directory))
     directory.mkdir(parents=True, exist_ok=True)
@@ -583,6 +681,14 @@ def saved_charts(paths, directory):
 
 
 def comparison_note(warm, mode):
+    if mode == "bulk":
+        m = warm[mode, "serial", "bulk", "fib"]
+        return (
+            f"Fibmalloc filled **1 GiB in {m['fill ms']:,.1f} ms**. "
+            f"The four releases took **{m['free ms']:,.1f} ms** in total. "
+            f"Median RSS went from **{m[bench.bulk_rss_column(0)]:,.0f} MiB** after filling to "
+            f"**{m[bench.bulk_rss_column(bench.CHUNKS)]:,.0f} MiB** after the last release, before the workers exited.\n\n"
+        )
     if mode == "locked":
         local = warm[mode, "solo", "32", "fib"]
         reference = warm[mode, "solo", "32", "abc"]
@@ -599,7 +705,7 @@ def comparison_note(warm, mode):
             f"For **mixed sizes**, fibmalloc measures **{mixed['p50 ns']:,.0f} ns** at p50 "
             f"and **{mixed['p99.9 ns']:,.0f} ns** at p99.9.\n\n"
         )
-    if mode in ("two", "eight"):
+    if mode in ("two", "eight", "sixteen"):
         size = "4k" if mode == "two" else "32"
         fib, abc, sn = (
             warm[mode, "swap", size, profile]["p99.9 ns"]
@@ -615,7 +721,8 @@ def comparison_note(warm, mode):
 def render(captures, probe, contention):
     warm, cold, ratios = measurements(captures)
     files = {
-        RESULTS / "contention.json": json.dumps(contention, allow_nan=False, indent=2) + "\n",
+        RESULTS / "contention.json": json.dumps(contention, allow_nan=False, indent=2)
+        + "\n",
         RESULTS / "bitmap.json": json.dumps(probe, allow_nan=False, indent=2) + "\n",
         RESULTS / "bitmap.bbench": profile_bitmap.summary(probe),
     }
@@ -633,20 +740,28 @@ def render(captures, probe, contention):
         doc,
         "processor",
         f"**{model}** · **p50 and p99.9 in nanoseconds** · "
-        "Expand each comparison for [CPU core cycles per pair](#benchmark-results).",
+        "Expand each warm comparison for [CPU core cycles per pair](#benchmark-results).",
     )
     doc = replace(doc, "bitmap", bitmap_profile(captures["single"][0], probe))
     details, relative = [], []
     files.update(comparison_images(warm, MODES, CHARTS))
     for mode, (title, file, _, _) in MODES.items():
         stem = chart_stem(mode)
+        if mode == "bulk":
+            main = "Fill and release times, latency and core cycles per free"
+            extra = "Resident memory after each 256 MiB release"
+            suffix = "memory"
+        else:
+            main = "p50 and p99.9 latency in nanoseconds"
+            extra = "CPU core cycles per pair"
+            suffix = "cycles"
         doc = replace(
             doc,
             mode,
             comparison_note(warm, mode)
-            + f"![{title} · p50 and p99.9 latency in nanoseconds](benches/charts/{stem}.svg)\n\n"
-            "<details>\n<summary>CPU core cycles per pair</summary>\n\n"
-            f"![{title} · user-mode CPU core cycles per pair](benches/charts/{stem}-cycles.svg)\n\n"
+            + f"![{title} · {main}](benches/charts/{stem}.svg)\n\n"
+            f"<details>\n<summary>{extra}</summary>\n\n"
+            f"![{title} · {extra}](benches/charts/{stem}-{suffix}.svg)\n\n"
             f"[TSC reference cycles, core cycles and memory use](benches/results/{file}.bbench)\n\n</details>",
         )
         opened = " open" if mode == "locked" else ""
@@ -677,7 +792,11 @@ def render(captures, probe, contention):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--resume", type=Path, help="reuse completed groups in an interrupted capture directory")
+    source.add_argument(
+        "--resume",
+        type=Path,
+        help="reuse completed groups in an interrupted capture directory",
+    )
     source.add_argument(
         "--render-only",
         action="store_true",
@@ -685,6 +804,9 @@ def main():
     )
     parser.add_argument("--cpu", type=int, help="first worker CPU")
     parser.add_argument("--other-cpu", type=int, help="second worker CPU")
+    parser.add_argument(
+        "--chef", action="store_true", help="queue drivers and probes with Chef"
+    )
     args = parser.parse_args()
     BUILD.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD, prefix="rebake-") as work:
@@ -707,18 +829,32 @@ def main():
                 if args.other_cpu is not None
                 else (second if cpu == first else first)
             )
-            if cpu == other or len(allowed) < 8 or not {cpu, other} <= allowed:
+            if (
+                cpu == other
+                or len(allowed) < max(WORKERS.values())
+                or not {cpu, other} <= allowed
+            ):
                 parser.error(
-                    "the published comparison requires eight distinct logical CPUs"
+                    "the published comparison requires sixteen distinct logical CPUs"
                 )
-            directory = args.resume or Path(tempfile.mkdtemp(dir=BUILD, prefix="measure-"))
+            directory = args.resume or Path(
+                tempfile.mkdtemp(dir=BUILD, prefix="measure-")
+            )
             if not directory.is_dir():
                 parser.error(f"missing capture directory {directory}")
-            print(f"To resume this run, use --resume {directory} --cpu {cpu} --other-cpu {other}", flush=True)
-            captures, probe, contention = capture(directory.resolve(), cpu, other)
+            driver = " --chef" if args.chef else ""
+            print(
+                f"To resume this run, use --resume {directory} --cpu {cpu} --other-cpu {other}{driver}",
+                flush=True,
+            )
+            captures, probe, contention = capture(
+                directory.resolve(), cpu, other, args.chef
+            )
         # Finish validation and rendering before replacing any published file.
         pending = []
-        for i, (path, content) in enumerate(render(captures, probe, contention).items()):
+        for i, (path, content) in enumerate(
+            render(captures, probe, contention).items()
+        ):
             if path.exists() and path.read_text() == content:
                 continue
             staged = staging / str(i)

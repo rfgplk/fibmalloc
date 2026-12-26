@@ -1,49 +1,49 @@
 {
-  "measured": "2026-12-24",
+  "measured": "2026-12-26",
   "cpu_model": "Intel(R) Core(TM) i7-5960X CPU @ 3.00GHz",
   "cpu": 15,
-  "headers": "16868d2721cc5b3fe475949bfa9dfd33a603674d40808fb8cdb8bc439b912de4",
+  "headers": "0985c2d1496c114152de33b155f36c1607b453f41869f2f0d38f3fbb96d8c846",
   "micron": "365ab8b452939a9e04c5a804eca9885c61e275dd",
   "rounds": 7,
   "medians": {
     "32B": {
       "0": {
-        "cycles": 32.103,
-        "instructions": 60.157
+        "cycles": 30.723,
+        "instructions": 60.165
       },
       "1": {
-        "cycles": 31.838,
-        "instructions": 60.22
+        "cycles": 31.759,
+        "instructions": 61.228
       }
     },
     "mixed": {
       "0": {
-        "cycles": 33.583,
-        "instructions": 57.884
+        "cycles": 31.762,
+        "instructions": 57.893
       },
       "1": {
-        "cycles": 32.341,
-        "instructions": 58.027
+        "cycles": 32.468,
+        "instructions": 59.036
       }
     },
     "128B-in-160B": {
       "0": {
-        "cycles": 42.21,
-        "instructions": 60.625
+        "cycles": 40.085,
+        "instructions": 60.667
       },
       "1": {
-        "cycles": 52.129,
-        "instructions": 67.708
+        "cycles": 51.595,
+        "instructions": 69.75
       }
     },
     "burst": {
       "0": {
-        "cycles": 45.803,
-        "instructions": 72.941
+        "cycles": 44.359,
+        "instructions": 73.141
       },
       "1": {
-        "cycles": 44.62,
-        "instructions": 71.566
+        "cycles": 43.859,
+        "instructions": 72.916
       }
     }
   }

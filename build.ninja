@@ -160,6 +160,19 @@ build bench_eight: worker_bench
 build bench_eight_vs: worker_bench
   script = run_vs.py
   args = threads --workers 8
+# A 16-worker exchange or a 1 GiB live set can exceed the small guard.
+build bench_sixteen: verify
+  script = run_benches.py
+  args = threads --workers 16
+build bench_sixteen_vs: verify
+  script = run_vs.py
+  args = threads --workers 16
+build bench_serial_bulk: verify
+  script = run_benches.py
+  args = serial-bulk
+build bench_serial_bulk_vs: verify
+  script = run_vs.py
+  args = serial-bulk
 
 build inspect_live: verify
   script = inspect_live.py
