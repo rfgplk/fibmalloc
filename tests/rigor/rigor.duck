@@ -4,7 +4,6 @@ build tests/rigor/abcmalloc.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=
 build tests/rigor/abcmalloc_align_predicate.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_c_aligned.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
-build tests/rigor/abcmalloc_core_allocators.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_cross_sized.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=134217728U -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_harden.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_huge_boundary.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor

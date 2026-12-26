@@ -16,7 +16,7 @@ Micron's `__heap_range` uses `within` for provenance and `query_size` for an exa
 | `balloc`, `fetch`, `resize_chunk`, `launder_chunk` | The caller may write the returned length. Class rounding and reuse mean this length can differ between providers. Use the requested length for byte APIs. Temporal reuse, retirement and persistent mode have distinct lifetimes. |
 | `which`, `musage`, `musage<Sz>`, `stats` | Total mapped capacity, tier charges for runs and dedicated mappings, and available ordinary pages have different meanings. Their sum need not equal RSS or outstanding requests. `MICRON_ABC_STATS` is separate from micron's adapter statistics. |
 | `freeze`, `freeze_sheet`, `relinquish` | Freeze protects an entire ordinary window or dedicated mapping. A window may contain several sizes and tiers. Release is still possible with read-only payload pages. Relinquish unpublishes the whole region, invalidates **all** siblings and forgets their live Doctor records. Persistent mode forbids this reset. Quiesce clients, including producers of remote frees, before invalidating their addresses. |
-| Private ABC book, sheet, buddy, TLSF and cache types | No layout compatibility. `FIBMALLOC_LEGACY_SHEETS` builds the legacy test fixtures. They do not operate on Fibonacci windows. No separate public surgery entry point was found in the reviewed micron headers. |
+| Private ABC book, sheet, buddy, TLSF and cache types | These types belong to abcmalloc. Use Micron’s `MICRON_MALLOC_IMPL_LEGACY` for tests that instantiate them directly. |
 
 ## Doctor and recovery
 

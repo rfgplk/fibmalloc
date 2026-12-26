@@ -975,7 +975,7 @@ Run the following targets from the repository root. The standalone build and its
 
 The upstream `core/abcmalloc_leak` intentionally loops forever. The runner records CPU progress and resident pages during a timed observation. The other endurance tests accept their original default settings through `--profile full`. The benchmark sources live in `benches/general` and `benches`.
 
-The test runners define `FIBMALLOC_LEGACY_SHEETS` for the upstream sheet, buddy and TLSF fixtures that instantiate those allocators directly.
+Run the private sheet, buddy and TLSF fixtures in Micron with `--def MICRON_MALLOC_IMPL_LEGACY`. The fibmalloc suite covers its own page tree, runs and arena operations.
 
 ##### License
 

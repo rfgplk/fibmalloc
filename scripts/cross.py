@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-from check import fixture_defines
+from check import uses_private_sheets
 from prepare import BIN, ROOT, prepare
 
 ap = argparse.ArgumentParser()
@@ -28,6 +28,8 @@ cases = []
 for line in (tree / "tests/memory/abcmalloc.duck").read_text().splitlines():
     fields = line.split()
     if not fields or fields[0] != "test":
+        continue
+    if a.backend == "fib" and uses_private_sheets(tree / fields[1]):
         continue
     for target in targets:
         if target in fields:
@@ -95,7 +97,6 @@ for t, path, profile, defines, expected in cases:
                     "-pthread",
                     *flags,
                     *defines,
-                    *fixture_defines(a.backend, path),
                     "-DMICRON_ABCMALLOC_STD=1",
                     "-I" + str(tree),
                     str(path),

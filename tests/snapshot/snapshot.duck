@@ -1,4 +1,5 @@
 # scripts/compat.py runs the full policy matrix and checks the ELF sections.
+build tests/snapshot/allocator_handoff_32.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/bitmap.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/descriptor.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/external.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot

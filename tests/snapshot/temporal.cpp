@@ -108,6 +108,31 @@ main()
   abc::dealloc(frozen);
   abc::dealloc(p);
 
+  // A successful shrink must be writable, even when it would fit in a frozen grant.
+  constexpr usize sizes[]{ 96, 8192, 1u << 20 };
+  for ( auto size : sizes ) {
+    auto *old = abc::alloc(size);
+    if ( !old ) return 15;
+    old[size - 2] = 77;
+    abc::freeze(old);
+    auto *copy = static_cast<byte *>(abc::realloc(old, size - 1));
+    if ( !copy || copy == old || copy[size - 2] != 77 || abc::is_present(old) ) return 16;
+    static_cast<volatile byte *>(copy)[size - 2] = 33;
+    abc::dealloc(copy);
+  }
+
+  if constexpr ( abc::__default_redzone && abc::__default_collect_stats ) {
+    const auto before = abc::stats();
+    auto block = abc::balloc(125);
+    if ( !block.ptr ) return 17;
+    auto shrunk = abc::resize_chunk(block, 100, 100);
+    if ( shrunk.ptr != block.ptr || shrunk.len != 100 || abc::stats().current_memory_usage != before.current_memory_usage + 100 ) return 18;
+    abc::dealloc(shrunk.ptr);
+    const auto after = abc::stats();
+    if ( after.current_memory_usage != before.current_memory_usage || after.total_memory_freed != before.total_memory_freed + 125 )
+      return 19;
+  }
+
   if constexpr ( abc::__default_redzone ) {
     auto *small = abc::launder(125);
     if ( abc::realloc(small, 100) != small ) return 11;

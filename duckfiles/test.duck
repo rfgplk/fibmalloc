@@ -11,7 +11,6 @@ build tests/rigor/abcmalloc.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=
 build tests/rigor/abcmalloc_align_predicate.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_c_aligned.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
-build tests/rigor/abcmalloc_core_allocators.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_cross_sized.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=134217728U -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_harden.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/abcmalloc_huge_boundary.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
@@ -25,6 +24,7 @@ build tests/rigor/abcmalloc_soak_serial_bulk.cpp --std c++23 --no-lto --def MICR
 build tests/rigor/abcmalloc_stress.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor/core -i tests/rigor -o bin/rigor
 build tests/rigor/core --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 -i .build/fib -i tests/rigor -o bin/rigor/core
 build tests/rigor/doctor --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DOCTOR_HELP -i .build/fib -i tests/rigor -o bin/rigor/doctor
+build tests/snapshot/allocator_handoff_32.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/descriptor.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE -i .build/fib -o bin/snapshot
 build tests/snapshot/failure.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def MICRON_ABC_VA_RESERVE_SIZE=2097152U -i .build/fib -o bin/snapshot
 build tests/snapshot/legacy.cpp --std c++23 --no-lto --def MICRON_ABCMALLOC_STD=1 --def ABCMALLOC_DISABLE --def FIBMALLOC_LEGACY_SHEETS -i .build/fib -o bin/snapshot

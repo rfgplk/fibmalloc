@@ -24,13 +24,12 @@ CAPPED_SOAK_OPS = {
 }
 
 
-def fixture_defines(backend, source):
-    if backend == "fib" and (source.parent.name, source.stem) in (
+def uses_private_sheets(source):
+    # These fixtures instantiate abcmalloc's buddy and TLSF implementations directly.
+    return (source.parent.name, source.stem) in {
         ("core", "abcmalloc"),
         ("rigor", "abcmalloc_core_allocators"),
-    ):
-        return ["-DFIBMALLOC_LEGACY_SHEETS"]
-    return []
+    }
 
 
 def run_bulk(executable, stream, timeout):
@@ -52,7 +51,6 @@ def run_bulk(executable, stream, timeout):
 
 def run_case(case, base, backend, options):
     label, source, flags, expected = case
-    flags = flags + fixture_defines(backend, source)
     revision = header_digest(backend)
     if options.upstream_flags and label in options.rules:
         rule = options.rules[label]
@@ -193,6 +191,8 @@ def fixture_path(path):
 def cases(base, backend, matrix):
     standalone = ROOT if backend == "fib" else BUILD / "reference"
     for src in sorted((standalone / "tests").rglob("*.cpp")):
+        if backend == "fib" and uses_private_sheets(src):
+            continue
         folder = src.parent.name
         if folder in ("general", "snapshot", "abi"):
             continue
@@ -230,7 +230,8 @@ def cases(base, backend, matrix):
         "abcmalloc_soak_mt",
     ):
         yield ("micron/" + name, tests / "rigor" / (name + ".cpp"), [], 1)
-    yield ("micron/abcmalloc_sheets", tests / "core/abcmalloc.cpp", [], 1)
+    if backend == "abc":
+        yield ("micron/abcmalloc_sheets", tests / "core/abcmalloc.cpp", [], 1)
     for line in (tests / "memory/abcmalloc.duck").read_text().splitlines():
         terms = line.split()
         if (
@@ -240,6 +241,8 @@ def cases(base, backend, matrix):
         ):
             continue
         src = base / terms[1]
+        if backend == "fib" and uses_private_sheets(src):
+            continue
         flags = ["-D" + terms[i + 1] for i, t in enumerate(terms) if t == "--def"]
         profile = Path(terms[terms.index("-o") + 1]).name
         yield ("matrix/" + profile + "/" + src.stem, src, flags, 1)

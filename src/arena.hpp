@@ -701,6 +701,7 @@ private:
   chunk
   dedicated(usize size) noexcept
   {
+    if ( !size ) return {};      // log2_floor(0) is -1
     const auto index = bin(size);
     if constexpr ( hot_enabled && __default_multithread_safe ) {
       // A shallow inbox needs only one pop. Draining two same-bin frees would evict the first mapping.
@@ -1301,16 +1302,17 @@ public:
   {
     __fib_gate::owner access{ __gate };
     if ( !p ) return push(n).ptr;
-    auto old = __size_of_alloc(reinterpret_cast<addr_t *>(p));
+    auto *range = __fib_lookup(p);
+    if ( !range || range->owner != this ) return nullptr;
+    const usize old = extent(range, p);
     if ( !old ) return nullptr;
     if ( !n ) {
       pop(p);
       return nullptr;
     }
     ABC_DOCTOR(if ( doctor::quarantined(p) ) return nullptr;)
-    if ( n <= old && !((__default_redzone || __fib_doctor) && __fib_lookup(p)->frozen) ) {
+    if ( n <= old && !range->frozen ) {
       if constexpr ( __default_redzone ) {
-        auto *range = __fib_lookup(p);
         if ( !range->direct )
           if ( auto *r = run_at(range, p); r && r->cls ) {
             if ( !verify_redzone(p, old) ) {
@@ -1321,6 +1323,7 @@ public:
             ABC_DOCTOR(get_block_header(p)->order = static_cast<i32>(n + __hdr_offset);)
             if ( r->temporal && last_temporal[r->cls].ptr == p ) last_temporal[r->cls].len = n;
             write_redzone(p, n);
+            collect_stats<stat_type::total_memory_freed>(old - n);
           }
       }
       ABC_DOCTOR(doctor::record_realloc(p, n);) return p;
