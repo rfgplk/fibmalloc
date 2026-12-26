@@ -264,7 +264,7 @@ __route_dealloc_slow(__arena *me, byte *p, usize sz) noexcept
   if ( !range ) return false;
   __arena *owner = range->owner;
   if constexpr ( __default_enforce_provenance || __fib_doctor )
-    if ( !owner->is_valid_block(reinterpret_cast<addr_t *>(p)) ) return false;
+    if ( !owner->is_valid_block(micron::ptr_cast<addr_t *>(p)) ) return false;
   if ( owner == me ) [[likely]]
     return me->__pop_known(p, sz, range);
   if constexpr ( !__default_multithread_safe ) return false;
@@ -296,7 +296,7 @@ __route_retire(byte *p) noexcept
   __arena *owner = __owner_of(p);
   if ( !owner ) return false;
   if constexpr ( __default_enforce_provenance || __fib_doctor )
-    if ( !owner->is_valid_block(reinterpret_cast<addr_t *>(p)) ) return false;
+    if ( !owner->is_valid_block(micron::ptr_cast<addr_t *>(p)) ) return false;
   if ( owner == me ) [[likely]]
     return me->ts_pop(p);
   ABC_DOCTOR(if ( !doctor::admit_remote(p, 0, true) ) return false;)

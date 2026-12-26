@@ -206,7 +206,7 @@ private:
     const usize end = micron::min(units, w.touched + pages);
     const usize offset = w.touched * __fib_unit, length = (end - w.touched) * __fib_unit;
     if ( populate_write && length >= 4 * __system_pagesize && !(offset % __system_pagesize) ) {
-      const auto status = micron::madvise(reinterpret_cast<addr_t *>(w.base + offset), length, micron::madv_populate_write);
+      const auto status = micron::madvise(micron::ptr_cast<addr_t *>(w.base + offset), length, micron::madv_populate_write);
       if ( !status )
         w.touched = end;
       else if ( status == -micron::error::out_of_memory )
@@ -950,7 +950,7 @@ private:
     if constexpr ( __default_redzone )
       if ( n < __fib_unit ) write_redzone(c.ptr, c.len);
     if constexpr ( __fib_diagnostic != 0 ) {
-      block_header *h = reinterpret_cast<block_header *>(n < __fib_unit ? c.ptr - __hdr_offset : c.ptr + c.len);
+      auto *h = n < __fib_unit ? get_block_header(c.ptr) : micron::ptr_cast<block_header *>(c.ptr + c.len);
       h->order = n < __fib_unit ? static_cast<i32>(c.len + __hdr_offset) : static_cast<i32>(bin(c.len / __fib_unit + 1));
       h->flags = __block_alloc;
     }
