@@ -269,6 +269,54 @@ The standalone libraries use initial-exec TLS as required by [glibc for malloc r
 > [!WARNING]
 > Allocation and release must use the same provider. In explicit mode, `abc::dealloc` releases `abc::alloc` grants and the host’s `free` releases host `malloc` grants. Process-wide C interposition requires a single provider because fibmalloc and abcmalloc export the same symbols.
 
+**Temporal reuse and retirement**
+
+Consecutive `launder` calls of the same size on one worker return the same live grant. The pointers alias, so a single `retire` ends both accesses and leaves a tombstone in the run.
+
+```cpp
+#include <fibmalloc.hpp>
+
+int
+main()
+{
+  auto *scratch = abc::launder(128);
+  if ( !scratch ) return 1;
+  scratch[0] = 42;
+
+  auto *alias = abc::launder(128);
+  const bool reused = alias == scratch && alias[0] == 42;
+  abc::retire(scratch);
+  return reused ? 0 : 2;
+}
+```
+
+**Resizing a frozen mapping**
+
+In the default 64-bit build, a 1 MiB request gets a dedicated mapping, so `freeze_sheet` affects only that grant. Even a shrink requires `realloc` to copy the retained bytes into writable storage. Failure leaves the original mapping live and read-only.
+
+```cpp
+#include <fibmalloc.hpp>
+
+int
+main()
+{
+  auto *snapshot = abc::alloc(1u << 20);
+  if ( !snapshot ) return 1;
+  snapshot[0] = 42;
+  abc::freeze_sheet(snapshot);
+
+  auto *edit = static_cast<decltype(snapshot)>(abc::realloc(snapshot, 4096));
+  if ( !edit ) {
+    abc::dealloc(snapshot);
+    return 2;
+  }
+  edit[1] = edit[0] + 1;
+  const bool preserved = edit[1] == 43;
+  abc::dealloc(edit);
+  return preserved ? 0 : 3;
+}
+```
+
 ###### C ABI and linkage
 
 Existing C objects compiled against `<stdlib.h>` link directly to either library. Worker initialization occurs on first use or explicitly at startup via `__boot_abcmalloc()` on each worker. The [C linkage fixture](tests/smoke/abi/standalone.c) exercises the hook and zeroed, resized and aligned allocations.
