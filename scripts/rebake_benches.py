@@ -517,7 +517,7 @@ def environment(captures):
     digest = first["build"]["headers"][:12]
     chef = first["build"]["command"][0] == "chef"
     recipe = (
-        "Add `--chef` to reproduce the queued builds with `--perf --fp --no-ssp --no-lto`. "
+        "Queued builds used `--chef` with `--perf --fp --no-ssp --no-lto`. "
         if chef
         else ""
     )
@@ -739,8 +739,8 @@ def render(captures, probe, contention):
     doc = replace(
         doc,
         "processor",
-        f"**{model}** · **p50 and p99.9 in nanoseconds** · "
-        "Expand each warm comparison for [CPU core cycles per pair](#benchmark-results).",
+        f"**{model}** - **p50 and p99.9 in nanoseconds** - "
+        "[CPU core cycles per warm pair](#benchmark-results)",
     )
     doc = replace(doc, "bitmap", bitmap_profile(captures["single"][0], probe))
     details, relative = [], []
@@ -759,9 +759,9 @@ def render(captures, probe, contention):
             doc,
             mode,
             comparison_note(warm, mode)
-            + f"![{title} · {main}](benches/charts/{stem}.svg)\n\n"
+            + f"![{title} - {main}](benches/charts/{stem}.svg)\n\n"
             f"<details>\n<summary>{extra}</summary>\n\n"
-            f"![{title} · {extra}](benches/charts/{stem}-{suffix}.svg)\n\n"
+            f"![{title} - {extra}](benches/charts/{stem}-{suffix}.svg)\n\n"
             f"[TSC reference cycles, core cycles and memory use](benches/results/{file}.bbench)\n\n</details>",
         )
         opened = " open" if mode == "locked" else ""

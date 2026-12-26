@@ -19,17 +19,33 @@
 
 ------
 
+#### Features
+
+- **Small allocations** use fixed-stride runs, per-class caches and a fast path for reuse in the most recently allocated class.
+- **Bitmap lookup** tracks vacant slots within each run. On an exact-class miss, `FIBMALLOC_BITMAP_REUSE` allows a bounded search for the smallest larger class with space.
+- **Page allocation** uses a compile-time Fibonacci tree with rank-based splitting and sibling coalescing. Large requests use dedicated mappings cached by size bin.
+- **Worker arenas** accept cross-thread frees through a bounded MPSC inbox with an allocation-free bitmap overflow path.
+- **Provisioning** supports per-worker byte budgets and per-class slot counts. Ordinary windows become available only after write-prefaulting.
+- **Memory protection** includes guard pages, out-of-band metadata, temporal allocation (`launder`), retirement (`retire`) and read-only windows (`freeze_sheet`).
+- **Hardening** options include provenance checks, redzone canaries and poisoning or zeroing on free.
+- **Diagnostics** include tier usage (`abc::which()`) and optional atomic counters for requests, grants and releases (`MICRON_ABC_STATS`, [`abc::stats()`](src/stats.hpp)).
+- **[Doctor](COMPATIBILITY.md#doctor-and-recovery)** records allocation events, reports leaks and diagnoses invalid frees. Rescue can quarantine damaged grants. In aggressive rescue mode, the owner can also rebuild free indexes with `abc::doctor::fsck()` or `abc::doctor::audit()`.
+- **[Heap inspection](COMPATIBILITY.md#reading-a-fibmalloc-heap)** exposes a read-only ELF descriptor with optional metadata offsets and Doctor history.
+- **Integration** preserves the `abc` C++ API, weak C allocation symbols and `__boot_abcmalloc` worker hook. Freestanding Linux targets include amd64, i386, ARMv7 and AArch64.
+
+------
+
 #### Comparison
 
 <!-- bench:processor -->
 
-**Intel Core i7-5960X** · **p50 and p99.9 in nanoseconds** · Expand each warm comparison for [CPU core cycles per pair](#benchmark-results).
+**Intel Core i7-5960X** - **p50 and p99.9 in nanoseconds** - [CPU core cycles per warm pair](#benchmark-results)
 
 <!-- /bench:processor -->
 
-Each warm pair frees one object and allocates its replacement. **p50** is the median. About one pair in 1,000 takes longer than **p99.9**. Bold numbers on green mark the lowest value in each column before rounding. Mixed requests range from 1 to 512 bytes.
+Warm latency measures one free and one replacement allocation per pair. The charts report the median (p50) and 99.9th percentile (p99.9). Bold green cells identify column minima before rounding. Mixed requests span 1–512 bytes.
 
-The **64 KiB** test requests 65,536 bytes. The **65 MB** and **128 MB** tests request 65,000,000 and 128,000,000 bytes. Both keep one object per worker. The other warm tests keep 256. Timed pairs touch the first byte. The [allocation tests](tests/snapshot/workers.cpp) write and verify every byte at all three sizes.
+The **64 KiB**, **65 MB** and **128 MB** workloads request 65,536, 65,000,000 and 128,000,000 bytes respectively. The 65 MB and 128 MB workloads maintain one live object per worker. All other warm workloads maintain 256. Timed pairs access only the first byte. The [allocation tests](tests/snapshot/workers.cpp) write and verify every byte at all three sizes.
 
 ##### Single thread, locking on
 
@@ -39,12 +55,12 @@ The main thread runs the test. Fibmalloc and abcmalloc use their thread-safe bui
 
 At **32 B**, fibmalloc averages **156.5 core cycles** per pair and abcmalloc averages 200.7. Reusing a **128 MB** mapping takes **31 ns** at p50 and **70 ns** at p99.9 with fibmalloc.
 
-![Single thread, locking on · p50 and p99.9 latency in nanoseconds](benches/charts/single.svg)
+![Single thread, locking on - p50 and p99.9 latency in nanoseconds](benches/charts/single.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Single thread, locking on · CPU core cycles per pair](benches/charts/single-cycles.svg)
+![Single thread, locking on - CPU core cycles per pair](benches/charts/single-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/single.bbench)
 
@@ -60,12 +76,12 @@ These two allocators support a single-threaded configuration in the [runner](scr
 
 For **mixed sizes**, fibmalloc measures **26 ns** at p50 and **72 ns** at p99.9.
 
-![Single thread, locking off · p50 and p99.9 latency in nanoseconds](benches/charts/single-no-locks.svg)
+![Single thread, locking off - p50 and p99.9 latency in nanoseconds](benches/charts/single-no-locks.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Single thread, locking off · CPU core cycles per pair](benches/charts/single-no-locks-cycles.svg)
+![Single thread, locking off - CPU core cycles per pair](benches/charts/single-no-locks-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/single.bbench)
 
@@ -81,12 +97,12 @@ Each worker frees its own objects in the **local** tests. In the **cross-thread*
 
 For **4 KiB cross-thread pairs**, p99.9 is **493 ns** with fibmalloc, 22,443 ns with abcmalloc and 8,524 ns with snmalloc.
 
-![2 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-2.svg)
+![2 threads - p50 and p99.9 latency in nanoseconds](benches/charts/workers-2.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![2 threads · CPU core cycles per pair](benches/charts/workers-2-cycles.svg)
+![2 threads - CPU core cycles per pair](benches/charts/workers-2-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-2.bbench)
 
@@ -102,12 +118,12 @@ Each worker passes its batch to the next worker in a ring during the cross-threa
 
 For **32 B cross-thread pairs**, p99.9 is **483 ns** with fibmalloc, 12,981 ns with abcmalloc and 497 ns with snmalloc.
 
-![8 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-8.svg)
+![8 threads - p50 and p99.9 latency in nanoseconds](benches/charts/workers-8.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![8 threads · CPU core cycles per pair](benches/charts/workers-8-cycles.svg)
+![8 threads - CPU core cycles per pair](benches/charts/workers-8-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-8.bbench)
 
@@ -123,12 +139,12 @@ The same local and ring tests run on 16 distinct logical CPUs. These workers sha
 
 For **32 B cross-thread pairs**, p99.9 is **1,007 ns** with fibmalloc, 15,855 ns with abcmalloc and 1,629 ns with snmalloc.
 
-![16 threads · p50 and p99.9 latency in nanoseconds](benches/charts/workers-16.svg)
+![16 threads - p50 and p99.9 latency in nanoseconds](benches/charts/workers-16.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![16 threads · CPU core cycles per pair](benches/charts/workers-16-cycles.svg)
+![16 threads - CPU core cycles per pair](benches/charts/workers-16-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-16.bbench)
 
@@ -144,12 +160,12 @@ Each worker allocates and touches **128 MiB** in 4 KiB blocks. All eight reach a
 
 Fibmalloc filled **1 GiB in 286.1 ms**. The four releases took **187.9 ms** in total. Median RSS went from **1,131 MiB** after filling to **110 MiB** after the last release, before the workers exited.
 
-![8 threads, serial/bulk · Fill and release times, latency and core cycles per free](benches/charts/serial-bulk.svg)
+![8 threads, serial/bulk - Fill and release times, latency and core cycles per free](benches/charts/serial-bulk.svg)
 
 <details>
 <summary>Resident memory after each 256 MiB release</summary>
 
-![8 threads, serial/bulk · Resident memory after each 256 MiB release](benches/charts/serial-bulk-memory.svg)
+![8 threads, serial/bulk - Resident memory after each 256 MiB release](benches/charts/serial-bulk-memory.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/serial-bulk.bbench)
 
@@ -159,48 +175,35 @@ Fibmalloc filled **1 GiB in 286.1 ms**. The four releases took **187.9 ms** in t
 
 These are medians over seven rounds. The default fibmalloc worker starts with a 64 KiB window. The [16 MiB build](benches/bench_provision.hpp) provisions 16 MiB per worker and prepares at least 32 slots in every small size class during startup.
 
-[Latency ratios](#latency-ratios) · [CPU and elapsed time](#cpu-and-elapsed-time) · [Startup and memory](#worker-boot-and-first-writes) · [Freestanding results](#freestanding-results) · [Reproduce the results](#reproduce-the-results)
+[Latency ratios](#latency-ratios) - [CPU and elapsed time](#cpu-and-elapsed-time) - [Startup and memory](#worker-boot-and-first-writes) - [Freestanding results](#freestanding-results) - [Benchmark reproduction](#benchmark-reproduction)
 
 ------
 
-#### Features
+##### Integration
 
-  - **fixed-stride runs** and per-class free caches for fast reuse of small objects
-  - **Fibonacci buddy blocks** for page-sized grants and **dedicated mappings** for huge requests
-  - **per-worker arenas** with an owner inbox and bitmap overflow for cross-thread frees
-  - **write-prefaulted windows** with startup provisioning by byte budget or size-class demand
-  - **guard pages and out-of-band metadata**, with temporal allocation (`launder`), retirement (`retire`) and read-only windows (`freeze_sheet`)
-  - **heap inspection** through a read-only ELF descriptor
-  - **libc drop-in symbols** alongside the `abc` C++ API and the `__boot_abcmalloc` hook
-  - **freestanding support** on amd64, i386, ARMv7 and AArch64
-
-------
-
-##### Using the allocator
-
-For a C++ project, include `<fibmalloc.hpp>` and call `abc::alloc` and `abc::dealloc`. For an existing C or C++ program that calls `malloc` and `free`, link `libfibmalloc`. Both come from the same headers.
+`<fibmalloc.hpp>` exposes the inline C++ API, including `abc::alloc` and `abc::dealloc`. The shared and static `libfibmalloc` builds expose the C allocation functions from the same headers.
 
 ##### Installation
 
-###### 1. Get the source
+###### Source and dependencies
 
-On Linux, install a C++23 compiler (GCC and Clang are the only two supported compilers), GNU binutils, Python 3.12 or newer and Git. The examples use GCC. Install Ninja if you want to run the test targets.
+Linux builds require a C++23 compiler (GCC or Clang), GNU binutils, Python 3.12 or later and Git. The examples use GCC. Test targets require Ninja.
 
-Clone via HTTPS
+**HTTPS**
 
 ```sh
 git clone --depth=1 --branch release https://github.com/rfgplk/fibmalloc.git
 cd fibmalloc
 ```
 
-or SSH
+**SSH**
 
 ```sh
 git clone --depth=1 --branch release git@github.com:rfgplk/fibmalloc.git
 cd fibmalloc
 ```
 
-###### 2. Build the standalone allocator
+###### Standalone build
 
 ```sh
 python3 scripts/standalone.py
@@ -216,27 +219,27 @@ prefix="$PWD/.build/standalone"
 | `lib/libfibmalloc.a` | Archive for linking the same functions into an executable |
 | `LICENSE` and `LICENSE_1_0.txt` | Allocator and micron licenses |
 
-You can move the entire directory into your project. Keep the `include/micron` tree intact. The installer puts fibmalloc in micron's allocator directory so relative includes and the public header select the same implementation.
+The installation is relocatable as a unit. Relative includes within `include/micron` and the public header resolve to the same allocator implementation through the installed directory layout.
 
-To **install elsewhere**, use a dedicated directory. You can skip this step if the default location suits you.
+**Custom installation prefix**
 
 ```sh
 prefix="$HOME/.local/opt/fibmalloc"
 python3 scripts/standalone.py --prefix "$prefix"
 ```
 
-For an **offline build**, pass the root of an existing micron source tree. This uses the files in that checkout, including local edits.
+**Offline build** with a local micron source tree, including uncommitted changes
 
 ```sh
 python3 scripts/standalone.py --micron ../micron --prefix "$prefix"
 ```
 
 > [!NOTE]
-> Add `--headers-only` to any of these commands to skip the library build. In that case you only need step 3.
+> `--headers-only` skips both libraries. The inline C++ interface remains available.
 
-###### 3. Try the C++ interface
+###### Header-only C++
 
-Save this as `example.cpp`.
+`example.cpp`
 
 ```cpp
 #include <fibmalloc.hpp>
@@ -252,23 +255,23 @@ main()
 }
 ```
 
-To leave the host's `malloc` and `free` in place, define `ABCMALLOC_DISABLE`. The explicit `abc::` functions remain available.
+`ABCMALLOC_DISABLE` preserves the host’s `malloc` and `free` alongside the explicit `abc::` API.
 
 ```sh
 g++ -std=c++23 -O2 -pthread -DABCMALLOC_DISABLE -I"$prefix/include" example.cpp -o example
 ./example
 ```
 
-Omit `-DABCMALLOC_DISABLE` to supply the weak C allocation symbols from the header as well. The header-only build needs no `-lfibmalloc` flag. Use the same include tree and configuration for every translation unit that compiles allocator code.
+Without `ABCMALLOC_DISABLE`, the header also supplies the weak C allocation symbols. Neither header-only mode requires `-lfibmalloc`. All translation units containing inline allocator code must share the same headers and configuration.
 
-The standalone libraries use initial-exec TLS as required by [glibc for malloc replacements](https://sourceware.org/glibc/manual/latest/html_node/Replacing-malloc.html). If you build your own shared replacement, compile every translation unit containing allocator code with `-ftls-model=initial-exec` and load it at program startup.
+The standalone libraries use initial-exec TLS as required by [glibc for malloc replacements](https://sourceware.org/glibc/manual/latest/html_node/Replacing-malloc.html). Custom shared replacements require `-ftls-model=initial-exec` in every allocator translation unit and loading at process startup.
 
 > [!WARNING]
-> Keep each allocation with its allocator. In explicit mode pair `abc::alloc` with `abc::dealloc` and the host's `malloc` with the host's `free`. Choose one provider for the process when replacing the C functions. fibmalloc and abcmalloc export the same names.
+> Allocation and release must use the same provider. In explicit mode, `abc::dealloc` releases `abc::alloc` grants and the host’s `free` releases host `malloc` grants. Process-wide C interposition requires a single provider because fibmalloc and abcmalloc export the same symbols.
 
-###### 4. Link an existing program
+###### C ABI and linkage
 
-The [included example](tests/smoke/abi/standalone.c) calls the boot hook and exercises zeroed, resized and aligned allocations. Existing applications can keep using `<stdlib.h>` without including a C++ header. Workers initialize on first use. Call `__boot_abcmalloc()` on each worker to do that work during startup.
+Existing C objects compiled against `<stdlib.h>` link directly to either library. Worker initialization occurs on first use or explicitly at startup via `__boot_abcmalloc()` on each worker. The [C linkage fixture](tests/smoke/abi/standalone.c) exercises the hook and zeroed, resized and aligned allocations.
 
 ```sh
 gcc -std=c11 -O2 -fno-builtin -c tests/smoke/abi/standalone.c -o caller.o
@@ -276,36 +279,36 @@ gcc caller.o -L"$prefix/lib" -lfibmalloc -Wl,-rpath,"$prefix/lib" -o shared
 ./shared
 ```
 
-Put the library after the objects that reference it. This example records the absolute library directory in the executable. If you move the installation, update the run path or set `LD_LIBRARY_PATH`.
+The shared link places `-lfibmalloc` after the referencing objects and embeds the absolute library directory in the executable. Relocation requires an updated run path or `LD_LIBRARY_PATH`.
 
-To link the archive, use the C++ driver for the final link.
+The archive link uses the C++ driver.
 
 ```sh
 g++ caller.o "$prefix/lib/libfibmalloc.a" -pthread -o linked
 ./linked
 ```
 
-You can also try the shared library with a dynamically linked Linux program that uses the standard allocation functions.
+**Dynamic interposition on Linux**
 
 ```sh
 LD_PRELOAD="$prefix/lib/libfibmalloc.so" ./your_program
 ```
 
-Check any additional allocator entry points your program uses before preloading. In particular, fibmalloc does not provide glibc's `malloc_usable_size`. Leave interposition to the sanitizer when running a heap sanitizer.
+Preload compatibility depends on the application’s allocator entry points. Fibmalloc omits glibc’s `malloc_usable_size`. Heap sanitizers require control of allocator interposition.
 
-###### 5. Check the installation
+###### Installation tests
 
-Both examples exit with status `0` on success. To rebuild the default installation and test both C++ modes and both links with one C object, run
+Both examples return `0` on success. The standalone test rebuilds the default installation, exercises both C++ modes and links the same C object against each library.
 
 ```sh
 ninja test_standalone
 ```
 
-Set `CXX`, `CXXFLAGS` and `AR` to select the compiler, target flags and archiver for the libraries. For a cross build, you can also install only the headers and compile the C++ example with your target compiler.
+`CXX`, `CXXFLAGS` and `AR` select the compiler, target flags and archiver for library builds. Header-only cross builds use the target C++ compiler directly.
 
-###### Using fibmalloc with micron
+###### Micron integration
 
-If your project already includes `<micron/cmalloc.hpp>`, put `$prefix/include` first on its include path. To work directly from a fibmalloc checkout, change the include in `example.cpp` to `#include <micron/cmalloc.hpp>` and run the following from the fibmalloc root.
+For projects including `<micron/cmalloc.hpp>`, `$prefix/include` takes precedence over other micron include paths. The checkout build below uses the same include directive in `example.cpp` in place of `<fibmalloc.hpp>`.
 
 ```sh
 python3 scripts/prepare.py fib
@@ -313,13 +316,13 @@ g++ -std=c++23 -O2 -pthread -I.build/fib -DMICRON_ABCMALLOC_STD=1 example.cpp -o
 ./hosted
 ```
 
-The generated `.build/fib` tree refers back to this checkout. Only micron is needed for this step. Edit `src/` and rebuild every translation unit that uses the allocator. For the standalone installation, rerun the installer after editing the headers.
+The generated `.build/fib` tree references `src/` in this checkout and requires only micron. Header changes require recompilation of every allocator translation unit. Standalone installations also require regeneration.
 
-The [ABC compatibility review](COMPATIBILITY.md) for micron 1.11 covers Doctor repair and quarantine, sheet operations, configuration differences and [how to read Fibonacci windows](COMPATIBILITY.md#reading-a-fibmalloc-heap). Leave `ABCMALLOC_DOCTOR_HELP` undefined for ordinary builds. Defining it, even as `0`, enables Doctor. Rescue and history flags alone leave Doctor off. `MICRON_ABC_INSPECT_DETAILS` independently publishes inspection offsets and selects full inbox records.
+The [ABC compatibility review](COMPATIBILITY.md) for micron 1.11 covers Doctor repair and quarantine, sheet operations, configuration differences and [Fibonacci window layout](COMPATIBILITY.md#reading-a-fibmalloc-heap). Doctor is disabled by default. Any definition of `ABCMALLOC_DOCTOR_HELP`, including `0`, enables it. Rescue and history flags alone leave Doctor off. `MICRON_ABC_INSPECT_DETAILS` independently publishes inspection offsets and selects full inbox records.
 
 ###### Single-threaded builds
 
-Hosted builds enable thread safety by default. For a program that allocates and frees on just one thread throughout its lifetime, define `MICRON_ABC_SINGLE_THREADED` when compiling every translation unit that includes the allocator, including any startup code. This removes the arena guards, shared mapping and registry locks, and cross-thread free handling. The optional Doctor diagnostics keep a separate ledger lock for signal handling. `FIBMALLOC_WORKERS=1` only changes the inline pool size.
+Hosted builds enable thread safety by default. `MICRON_ABC_SINGLE_THREADED` restricts allocator calls to one thread for the process lifetime and must be consistent across all allocator translation units, including startup code. This removes the arena guards, shared mapping and registry locks, and cross-thread free handling. The optional Doctor diagnostics keep a separate ledger lock for signal handling. `FIBMALLOC_WORKERS=1` only changes the inline pool size.
 
 ```sh
 g++ -std=c++23 -O2 -I.build/fib -DMICRON_ABCMALLOC_STD=1 \
@@ -327,11 +330,11 @@ g++ -std=c++23 -O2 -I.build/fib -DMICRON_ABCMALLOC_STD=1 \
 ./single
 ```
 
-For the standalone C libraries, build a separate installation with `CXXFLAGS=-DMICRON_ABC_SINGLE_THREADED python3 scripts/standalone.py --prefix .build/single`. Keep the default build if another thread, including a library or runtime thread, can call the allocator. Defining both `MICRON_ABC_SINGLE_THREADED` and `MICRON_ABC_MT` is a compile error.
+A separate single-threaded C library build uses `CXXFLAGS=-DMICRON_ABC_SINGLE_THREADED python3 scripts/standalone.py --prefix .build/single`. Allocator calls from additional threads, including library and runtime threads, require the default thread-safe build. Defining both `MICRON_ABC_SINGLE_THREADED` and `MICRON_ABC_MT` is a compile error.
 
 ###### Freestanding Linux
 
-Prepare the integration tree above first. On amd64, use micron's startup files and its include tree together.
+The amd64 freestanding build uses startup files and headers from the same `.build/fib` integration tree.
 
 ```sh
 g++ -std=c++23 -O2 -static -no-pie -ffreestanding -nostdlib -fno-stack-protector \
@@ -341,7 +344,7 @@ g++ -std=c++23 -O2 -static -no-pie -ffreestanding -nostdlib -fno-stack-protector
 ./freestanding
 ```
 
-For i386, ARMv7 and AArch64, [the freestanding runner](scripts/freestanding.py) lists the target flags, startup assembly and QEMU commands. Adjust the toolchain paths for your installation. For threaded programs, define `MICRON_ABC_MT=1` for every translation unit, including startup. The amd64 profile already enables it. The [native threading test](tests/smoke/abi/freestanding_threads.cpp) uses micron's `auto_thread`, TLS and barriers. It checks cross-thread frees, retirement, thread exit and arena reuse with both the default inbox and a two-entry inbox.
+For i386, ARMv7 and AArch64, [the freestanding runner](scripts/freestanding.py) lists the target flags, startup assembly and QEMU commands. Toolchain paths are host-specific. Threaded builds require `MICRON_ABC_MT=1` across all translation units, including startup. The amd64 profile already enables it. The [native threading test](tests/smoke/abi/freestanding_threads.cpp) uses micron's `auto_thread`, TLS and barriers. It checks cross-thread frees, retirement, thread exit and arena reuse with both the default inbox and a two-entry inbox.
 
 ------
 
@@ -351,13 +354,13 @@ Each worker owns an **arena** that manages memory in regions called **windows**.
 
 ###### Allocation and lifetime
 
-In the default 64-bit build, the worker chooses how to allocate memory based on the request size.
+The default 64-bit build selects the allocation path by request size.
 
-| Request size | What the worker does |
+| Request size | Allocation path |
 | --- | --- |
-| Below 4 KiB | Takes a slot from a **run**, a block divided into equal-sized slots. |
-| 4 KiB through 256 KiB | Takes the smallest Fibonacci block that fits the request. |
-| Above 256 KiB | Uses a [dedicated mapping](#dedicated-mappings). The OS supplies pages as the application touches them. |
+| Below 4 KiB | Fixed-stride slot in a size-class run |
+| 4 KiB through 256 KiB | Smallest Fibonacci block that covers the request |
+| Above 256 KiB | Demand-paged [dedicated mapping](#dedicated-mappings) |
 
 **Local reuse.** When a freed slot belongs to the most recently allocated size class, the worker can keep it ready for the next request. It checks the size before reuse. It also caches up to 48 slots in each of 25 size classes. When that cache is empty, the worker takes a free slot from a run of the requested size. If none is available, a bitmap identifies the smallest larger class with space. The extra capacity is limited to half the request plus 31 bytes. If no class fits, the worker starts a new run.
 
@@ -373,13 +376,13 @@ In the default 64-bit build, the worker chooses how to allocate memory based on 
 
 The default 64-bit build uses dedicated mappings above 256 KiB. Each arena can keep one freed mapping per power-of-two size bin, up to 128 MiB of capacity per entry. On a cache miss the owner checks for pending cross-thread frees. With only a few pointers queued, it handles one free so a second return to the same bin cannot evict the first mapping before reuse. This cache survives worker exit and is independent of `FIBMALLOC_RETAIN_BYTES_PER_WORKER`. A workload that repeatedly fills several same-bin buffers can therefore pay mapping costs and first-write faults on every cycle. Keeping reusable buffers in the application can avoid that churn.
 
-On 64-bit builds, windows and dedicated mappings share a 256 GiB virtual address reservation. Slices round up to multiples of 2 MiB including the guard, so the reservation holds at most 131,072 single-slice allocations. On 32-bit builds the defaults are 1 GiB and 64 KiB. Set `MICRON_ABC_VA_RESERVE_SIZE` in bytes to a positive multiple of the slice size to change the reservation. Larger reservations also grow the lookup tables. When the reservation cannot supply a range, the allocator can map it separately and update the outside index. Thread-safe builds protect that update with a process-wide lock.
+On 64-bit builds, windows and dedicated mappings share a 256 GiB virtual address reservation. Slices round up to multiples of 2 MiB including the guard, so the reservation holds at most 131,072 single-slice allocations. On 32-bit builds the defaults are 1 GiB and 64 KiB. `MICRON_ABC_VA_RESERVE_SIZE` specifies the reservation in bytes and must be a positive multiple of the slice size. Larger reservations also grow the lookup tables. When the reservation cannot supply a range, the allocator can map it separately and update the outside index. Thread-safe builds protect that update with a process-wide lock.
 
-The writable part of a guarded slice and the inaccessible tail typically cost two Linux virtual memory areas. Check `/proc/self/maps` and `/proc/sys/vm/max_map_count` when sizing workloads with many live buffers. The kernel can refuse a mapping or protection change with `ENOMEM` even with physical memory available. Increasing the reservation does not raise this kernel limit.
+The writable part of a guarded slice and the inaccessible tail typically cost two Linux virtual memory areas. `/proc/self/maps` lists the process mappings and `/proc/sys/vm/max_map_count` sets the per-process limit. The kernel can refuse a mapping or protection change with `ENOMEM` even with physical memory available. Increasing the reservation does not raise this kernel limit.
 
 ###### Provisioning a worker
 
-Call `abc::warmup()` on the worker to check readiness before accepting work. It returns `true` once the configured windows and class demand are ready. If claiming an arena or preparing a window fails, it returns `false`. Retry on the same thread once resources are available. Calling it again after success reuses the provisioned arena. The existing `__boot_abcmalloc()` hook performs the same setup and discards the result.
+`abc::warmup()` returns `true` when the calling worker’s configured windows and class demand are ready. Failure to claim an arena or prepare a window returns `false` and permits a retry on the same thread. Subsequent calls reuse the provisioned arena. `__boot_abcmalloc()` performs the same setup and discards the result.
 
 On Linux kernels that support expedited private barriers, fibmalloc registers the barrier when a thread first requests exclusive access for `freeze_sheet` or `relinquish`. That first operation can take longer. On kernels without this support, both sides use hardware fences.
 
@@ -392,30 +395,30 @@ With `FIBMALLOC_BYTES_PER_WORKER` set, the owner maps and write-prefaults enough
 #include <fibmalloc.hpp>
 ```
 
-`FIBMALLOC_WORKERS` sizes the inline worker pool. Additional concurrent workers use overflow shards. An x86-64 worker with neither a byte budget nor class counts starts by write-prefaulting every usable page of a 64 KiB window. Later windows grow through 256 KiB and 1 MiB to 2 MiB. A byte budget or any positive class count selects 2 MiB windows immediately on x86-64. On AArch64 the first window accommodates micron’s 64 KiB system-page setting. Allocations beyond the working set can synchronously complete an extension. Dedicated huge allocations use demand-paged mappings. A caller that needs predictable first-write latency for one of those allocations should touch its working set during initialization.
+`FIBMALLOC_WORKERS` sizes the inline worker pool. Additional concurrent workers use overflow shards. An x86-64 worker with neither a byte budget nor class counts starts by write-prefaulting every usable page of a 64 KiB window. Later windows grow through 256 KiB and 1 MiB to 2 MiB. A byte budget or any positive class count selects 2 MiB windows immediately on x86-64. On AArch64 the first window accommodates micron’s 64 KiB system-page setting. Allocations beyond the working set can synchronously complete an extension. Dedicated huge allocations use demand-paged mappings. Touching the working set during initialization moves first-write faults into startup.
 
 ###### Tuning worker reuse
 
 | Compile-time setting | Default | Effect |
 | --- | --- | --- |
-| `FIBMALLOC_RETAIN_BYTES_PER_WORKER` | 24 MiB on amd64, zero elsewhere | Lets an ordinary cache-enabled worker keep additional full windows that it actually needed. Set to `0` to release extra windows when they become idle. |
-| `FIBMALLOC_BITMAP_REUSE` | `1` | Use a bitmap to find a larger compatible run on a small allocation miss. Set to `0` to skip this search. Explicit class demand, tier limits and builds without the fast cache skip it automatically. |
-| `FIBMALLOC_RUN_BATCH` | `0` | Set to `1` to replace each small-class slot cache with a bitmap covering up to 64 slots in one run. |
-| `FIBMALLOC_SUBTREE_RECLAIM` | `0` | Set to `1` to let a large rank request reclaim an empty Fibonacci subtree when a live or protected run prevents reclaiming the whole window. |
-| `FIBMALLOC_RUN_HINT_COUNT` | `256` | Sets the number of direct-mapped page-to-run hints per worker. Use a positive power of two. The tested value `1024` costs 12 KiB extra per amd64 shard and reduces collisions on randomized frees. |
-| `FIBMALLOC_INBOX_SIZE` | `512` or `64` | Remote frees per worker before overflow. Use a power of two of at least 2. The default 64-bit threaded build stores 512 pointers. 32-bit builds and builds with sized scrubbing, Doctor or detailed inspection store 64 full records by default. |
+| `FIBMALLOC_RETAIN_BYTES_PER_WORKER` | 24 MiB on amd64, zero elsewhere | Additional full windows retained by an ordinary cache-enabled worker after use. At `0`, idle extra windows are released. |
+| `FIBMALLOC_BITMAP_REUSE` | `1` | A small allocation miss triggers a bitmap search for a larger compatible run. A value of `0` disables the search. Explicit class demand, tier limits and builds without the fast cache skip it automatically. |
+| `FIBMALLOC_RUN_BATCH` | `0` | At `1`, replaces each small-class slot cache with a bitmap covering up to 64 slots in one run. |
+| `FIBMALLOC_SUBTREE_RECLAIM` | `0` | At `1`, lets a large rank request reclaim an empty Fibonacci subtree when a live or protected run prevents reclaiming the whole window. |
+| `FIBMALLOC_RUN_HINT_COUNT` | `256` | Number of direct-mapped page-to-run hints per worker. Must be a positive power of two. The tested value `1024` costs 12 KiB extra per amd64 shard and reduces collisions on randomized frees. |
+| `FIBMALLOC_INBOX_SIZE` | `512` or `64` | Remote frees per worker before overflow. Capacity must be a power of two ≥ 2. The default 64-bit threaded build stores 512 pointers. 32-bit builds and builds with sized scrubbing, Doctor or detailed inspection store 64 full records by default. |
 
 The retention budget rounds down to full windows and applies only to extra published capacity above the ordinary high-water threshold. The amd64 default permits twelve extra 2 MiB windows. Each guarded window has 511 usable 4 KiB pages. Provisioning, the single spare, metadata and the application's live working set have separate costs. A sleeping worker keeps its cache. At normal worker exit the shard releases the spare and eligible extra backing. Queued or live grants, frozen windows, temporal or quarantined runs and explicitly provisioned classes retain their protections.
 
-On AArch64, workloads that repeatedly grow and shrink can test `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=25165824u` for the amd64 budget. Retaining those windows can reduce repeated prefaulting and raise resident memory across the worker pool. Compare first-write faults, latency and peak RSS at the expected worker count.
+On AArch64, `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=25165824u` matches the amd64 budget. Retention can reduce repeated prefaulting and first-write latency during growth cycles at the cost of higher peak RSS across the worker pool.
 
-To enable run batches, subtree reclamation and a wider hint table, compile with `-DFIBMALLOC_RUN_BATCH=1 -DFIBMALLOC_SUBTREE_RECLAIM=1 -DFIBMALLOC_RUN_HINT_COUNT=1024`. This uses the architecture's default retention budget. To select the tested 32 MiB configuration, also pass `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u`. Apply the same definitions to all translation units containing inline allocator code.
+The combination `-DFIBMALLOC_RUN_BATCH=1 -DFIBMALLOC_SUBTREE_RECLAIM=1 -DFIBMALLOC_RUN_HINT_COUNT=1024` enables run batches, subtree reclamation and a wider hint table with the architecture’s default retention budget. The tested 32 MiB configuration also defines `-DFIBMALLOC_RETAIN_BYTES_PER_WORKER=33554432u`. All translation units containing inline allocator code require identical definitions.
 
 ------
 
 ##### API
 
-The `abc` C++ interface uses *micron*’s `byte` and `usize` types. A `micron::__chunk<byte>` holds an allocation pointer in `ptr` and its usable capacity in bytes in `len`. [C++ header](src/malloc.hpp) · [C exports](src/malloc-c.hpp)
+The `abc` C++ interface uses *micron*’s `byte` and `usize` types. A `micron::__chunk<byte>` holds an allocation pointer in `ptr` and its usable capacity in bytes in `len`. [C++ header](src/malloc.hpp) - [C exports](src/malloc-c.hpp)
 
 ```cpp
 namespace abc {
@@ -466,7 +469,7 @@ extern "C" void __boot_abcmalloc() noexcept;
 } // namespace abc
 ```
 
-Pass a power-of-two alignment to the aligned allocation functions. `abc::aligned_alloc` also requires the size to be a multiple of the alignment. Release its result with `abc::aligned_free`. Pass the original alignment to `abc::aligned_dealloc` when releasing a chunk from `abc::aligned_balloc`.
+Aligned allocations require power-of-two alignment. `abc::aligned_alloc` also requires a size divisible by the alignment and pairs with `abc::aligned_free`. Chunks from `abc::aligned_balloc` pair with `abc::aligned_dealloc`, which requires the original alignment.
 
 `freeze` and `freeze_sheet` protect the entire backing window, including neighboring allocations. `relinquish` invalidates every grant in the window. If `realloc` fails for a nonzero size, the original allocation remains live.
 
@@ -476,9 +479,9 @@ Hosted C allocation failures set `errno` to `ENOMEM`. Invalid alignments for `al
 
 ##### Benchmarks
 
-[Latency ratios against each allocator](#latency-ratios) · [CPU and elapsed time](#cpu-and-elapsed-time) · [Worker boot and first writes](#worker-boot-and-first-writes)
+[Latency ratios against each allocator](#latency-ratios) - [CPU and elapsed time](#cpu-and-elapsed-time) - [Worker boot and first writes](#worker-boot-and-first-writes)
 
-[Install fibmalloc](INSTALL) or work directly from a checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
+Both runners support an [installed build](INSTALL) or a source checkout. The two Python runners use the same workloads, CPU selection and output formats. Regular local runs use fibmalloc and the pinned micron headers. The optional legacy programs also use bbench headers from the pinned abcmalloc export. The comparison runner adds pinned abcmalloc and external allocators. Both work without Duck.
 
 ```sh
 python3 scripts/run_benches.py --list
@@ -497,26 +500,26 @@ scripts/guarded.sh python3 scripts/run_vs.py --quick allocations --case 32 --cas
 scripts/guarded.sh python3 scripts/run_vs.py --no-build allocations --quick --json --output logs/short.jsonl
 ```
 
-With no names, the runners cover the regular groups below. Use `--quick` to try the workflow with 2,000 warm samples, one repeat, one allocation block and a 1 MiB burst budget. Use full runs on a quiet machine for timing comparisons. The guard serializes runs, limits CPU and memory and can return 75 if the host is busy.
+With no group names, the runners cover the regular groups below. `--quick` limits the run to 2,000 warm samples, one repeat, one allocation block and a 1 MiB burst budget. Timing comparisons assume full runs on an idle host. The guard serializes runs, limits CPU and memory and can return 75 under host pressure.
 
 | Group | Measurements |
 | --- | --- |
 | `tree` | Local Fibonacci tree initialization, split/coalesce and fill/drain |
-| `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Use `--pairs`, `--samples`, `--first-seed` or `--hpc` for the 16 MiB worker. |
-| `single` (opt-in) | Runs on the main thread with locking enabled and disabled. Select `solo-32`, `solo-mixed`, `solo-4k`, `solo-64k`, `solo-65m` or `solo-128m` with `--thread-trace`. |
-| `threads` (opt-in) | Use `--workers 2`, `--workers 8` or `--workers 16` for local frees and cross-thread swaps. Without a count, it runs the original one- and two-worker traces. Each worker needs a distinct logical CPU. `--cpu` and `--other-cpu` select the first two. The runner prefers separate cores for the rest. |
+| `workloads` or individual trace names | Warm p50, p99 and p99.9 in reference ticks, elapsed ns/sample, peak and retained RSS, separate startup and warmup. Options include `--pairs`, `--samples`, `--first-seed` and `--hpc` (16 MiB per worker). |
+| `single` (opt-in) | Runs on the main thread with locking enabled and disabled. `--thread-trace` accepts `solo-32`, `solo-mixed`, `solo-4k`, `solo-64k`, `solo-65m` or `solo-128m`. |
+| `threads` (opt-in) | `--workers 2`, `--workers 8` and `--workers 16` select local frees and cross-thread swaps. The default covers the original one- and two-worker traces. Each worker needs a distinct logical CPU. `--cpu` and `--other-cpu` select the first two. The runner prefers separate cores for the rest. |
 | `serial-bulk` (opt-in) | Eight hosted workers allocate 1 GiB, then release 256 MiB at a time. Equivalent to `threads --workers 8 --thread-trace serial-bulk`. The live set stays fixed with `--quick`, which runs one round. |
-| `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Use repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
-| `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. Use `--repeats`. |
+| `allocations` | Per-size allocation, free and round-trip latency, first writes, fragmented refill and fresh fill. Options include repeatable `--case`, `--blocks`, `--budget-mib` and `--resume`. |
+| `growth` | First writes to 1,024 live 32 KiB grants, split into the first 8 MiB and next 24 MiB. `--repeats` controls the repetition count. |
 | `legacy` (opt-in) | Four original allocator programs locally. Comparison mode also runs both original pathways programs with their fixed system libraries. |
 
-Use `--list` to see the traces for each worker count. Repeat `--thread-trace` to restrict the run. The sample count must divide evenly among workers. Use `--large-samples` to cap the sample count for 65 MB and 128 MB. The comparison uses 4,096 pairs per size. Add `--include-hpc` to run the default and 16 MiB configurations together.
+`--list` enumerates traces by worker count. Repeated `--thread-trace` arguments restrict the selection. The sample count must divide evenly among workers. `--large-samples` caps the 65 MB and 128 MB workloads at a separate sample count (4,096 pairs per size in the published comparison). `--include-hpc` includes both default and 16 MiB worker configurations.
 
-The `bench_single`, `bench_threads` and `bench_eight` Ninja targets and their variants use `scripts/guarded.sh --small`. This profile limits the job to 768 MiB. It starts or resumes with 2 GiB available on the host, pauses below 1,792 MiB and stops below 1,536 MiB. Repeat any timing run interrupted by a pause.
+The `bench_single`, `bench_threads` and `bench_eight` Ninja targets and their variants use `scripts/guarded.sh --small`. This profile limits the job to 768 MiB. It starts or resumes with 2 GiB available on the host, pauses below 1,792 MiB and stops below 1,536 MiB. A pause invalidates the timing sample.
 
-Use `ninja bench_sixteen` or `ninja bench_serial_bulk` for fibmalloc alone. Add the `_vs` suffix to compare all available providers. These targets use the standard guard because the 16-worker exchanges and the 1 GiB fill can exceed the small profile's memory limit.
+`ninja bench_sixteen` and `ninja bench_serial_bulk` measure fibmalloc alone. Their `_vs` variants compare all available providers. These targets use the standard guard because the 16-worker exchanges and the 1 GiB fill can exceed the small profile's memory limit.
 
-On amd64, `threads --freestanding` links the driver with micron startup and uses `micron::auto_thread`, TLS and `micron::barrier`. The runner checks the ELF file for a dynamic loader and shared dependencies. The same loop, counters, sample sizes and output tables work in both modes. Keep these runs separate because barrier and thread costs differ. For a freestanding comparison use `--allocator abc` or pass a static build of the same driver with `--exe`. Preloaded libraries require the hosted driver.
+On amd64, `threads --freestanding` links the driver with micron startup and uses `micron::auto_thread`, TLS and `micron::barrier`. The runner checks the ELF file for a dynamic loader and shared dependencies. The same loop, counters, sample sizes and output tables work in both modes. Hosted and freestanding results differ in barrier and thread costs. Freestanding comparisons accept `--allocator abc` or a static build of the same driver via `--exe`. Preloaded libraries require the hosted driver.
 
 ###### Profiling small allocations
 
@@ -535,11 +538,11 @@ The [hardware counters](benches/hardware_counters.hpp) measured **user-mode CPU 
 
 <!-- /bench:bitmap -->
 
-Run `ninja bench_bitmap` on Linux with access to user-space hardware performance counters. Set `ABCMALLOC_BENCH_CPU` to pin the probe. The default compiler writes stack reports and disassembly to `bin/bitmap/`. With `--chef`, the probe writes disassembly only.
+`ninja bench_bitmap` requires Linux user-space hardware counter access. `ABCMALLOC_BENCH_CPU` sets CPU affinity. The default compiler writes stack reports and disassembly to `bin/bitmap/`. With `--chef`, the probe writes disassembly only.
 
 ###### Comparison providers
 
-The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another directory with the same checkout names. The runner exports each selected Git HEAD to `bin/external/` and builds there. It leaves local edits in those repositories alone. To prepare the libraries ahead of a run, use `scripts/guarded.sh python3 scripts/build_vs.py` with optional allocator names.
+The default source root is `/code/Git`. `FIBMALLOC_DEPS` overrides the root while preserving checkout names. The runner exports each selected Git HEAD to `bin/external/` and builds there. It leaves local edits in those repositories alone. `scripts/guarded.sh python3 scripts/build_vs.py` prebuilds the libraries and accepts optional allocator names.
 
 | `--allocator` | Source or dependency |
 | --- | --- |
@@ -547,13 +550,13 @@ The default source root is `/code/Git`. Set `FIBMALLOC_DEPS` to another director
 | `jemalloc` | Local jemalloc, Autoconf and Make |
 | `mimalloc`, `snmalloc` | Local checkouts, CMake and Ninja |
 | `rpmalloc` | Local rpmalloc and a C compiler |
-| `tcmalloc` | Local Google TCMalloc, CMake 3.24+, Ninja and pinned Abseil. Set `ABSEIL_SOURCE_DIR` to an unpacked Abseil tree for offline builds. |
+| `tcmalloc` | Local Google TCMalloc, CMake 3.24+, Ninja and pinned Abseil. Offline builds resolve the unpacked Abseil tree via `ABSEIL_SOURCE_DIR`. |
 | `libumem` | Local libumem malloc interposer, Autoconf and Make. Missing Automake and Libtool are downloaded from GNU, checksum-verified and built under `bin/external/tools`. |
 | `glibc`, `gperftools`, `tbbmalloc` | System libc, gperftools TCMalloc and the oneTBB malloc proxy |
 
-Repeat `--allocator` to restrict the comparison. For custom warm workload builds, pass `--exe NAME PATH` once per extra `fib_workloads` binary. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
+Repeated `--allocator` arguments restrict provider selection. Each `--exe NAME PATH` adds a custom `fib_workloads` binary to warm comparisons. The default run announces missing optional providers on stderr. Requesting an unavailable provider explicitly fails. Every peer runs in a fresh process. For external libraries the runner checks the dynamic loader's bindings for the calls in that driver and records the library path and SHA-256. A missing or misbound symbol fails the comparison. The regular micron builds use the allocator API directly, with separate C entry-point traces `c-small` and `posix4k`.
 
-Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/`. The `single` group writes separate reports for locking on and off, such as `single-default.json` and `single-default-no-locks.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. Set `--capture PATH` to keep multiple experiments. The allocation-profile chart generator requires NumPy and Matplotlib. The comparison charts use only the Python standard library.
+Each matched block rotates provider order. Warm runs that include abcmalloc save paired observations and bootstrap bounds under `logs/vs/`. The `single` group writes separate reports for locking on and off, such as `single-default.json` and `single-default-no-locks.json`. Growth runs save `growth.csv` and `growth.json` under `logs/local/` or `logs/vs/`. The raw allocation capture lives in `logs/local/allocation-profile.json` or `logs/vs/allocation-profile.json`. `--capture PATH` overrides the capture path for separate experiments. The allocation-profile chart generator requires NumPy and Matplotlib. The comparison charts use only the Python standard library.
 
 ```sh
 python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts logs/vs/charts
@@ -561,16 +564,16 @@ python3 scripts/allocation_analysis.py logs/vs/allocation-profile.json --charts 
 
 ###### Optional Chef and Duck builds
 
-On a shared host with `chefd` running, add `--chef` to queue driver builds and wait for each result. Both Python runners and the full comparison refresh accept this option. Use `chef stats` to monitor the queue. The original legacy suite and provisioned freestanding builds need their own compiler flags.
+Both Python runners and the full comparison refresh support `--chef`, which queues driver builds through `chefd` and waits for each result. `chef stats` reports queue status. The original legacy suite and provisioned freestanding builds require separate compiler flags.
 
-**Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/365ab8b452939a9e04c5a804eca9885c61e275dd/tools/src). Follow the build instructions in micron.cpp and put `duck` on your PATH. Add `--duck` to either Python runner to build selected drivers with the matching manifest. The `single` group and `--freestanding` use the runner’s compiler commands directly. External allocator libraries still use their own build tools.
+**Duck is optional and is not supplied by default.** Its source lives in [`micron.cpp/tools/src`](https://github.com/rfgplk/micron.cpp/tree/365ab8b452939a9e04c5a804eca9885c61e275dd/tools/src). Both runners accept `--duck` to build selected drivers from the matching manifest. This requires a micron.cpp build of `duck` on `PATH`. The `single` group and `--freestanding` use the runner’s compiler commands directly. External allocator libraries still use their own build tools.
 
 ```sh
 scripts/guarded.sh python3 scripts/run_benches.py --duck --quick tiny32
 scripts/guarded.sh python3 scripts/run_vs.py --duck --quick page4k --allocator abc
 ```
 
-To build the complete driver sets directly from the repository root, prepare the corresponding include trees first. The comparison build requires both trees.
+Direct manifest builds from the repository root require the fibmalloc include tree for local drivers and both include trees for comparisons.
 
 ```sh
 python3 scripts/prepare.py fib
@@ -579,7 +582,7 @@ python3 scripts/prepare.py abc
 scripts/guarded.sh duck batch duckfiles/benches_vs.duck
 ```
 
-Use `duck splat duckfiles/benches.duck` to inspect the compiler commands. [duckfiles/test.duck](duckfiles/test.duck) and the tier manifests under `tests/` provide compile-only coverage. Use the Ninja targets below for execution and grading, including the intentional faults and leak observation.
+`duck splat duckfiles/benches.duck` prints the compiler commands. [duckfiles/test.duck](duckfiles/test.duck) and the tier manifests under `tests/` provide compile-only coverage. The Ninja targets handle execution and grading, including intentional faults and leak observation.
 
 ##### Benchmark results
 
@@ -1130,7 +1133,7 @@ For the local 4 KiB test, **boot** measures arena setup, including any [provisio
 
 The full tables include p50, p99.9, core cycles, instructions, CPU and elapsed time, peak and retained RSS, and startup costs for every allocator. The [small allocation and cross-thread analysis](benches/results/snmalloc.md) covers the gap to snmalloc and the cost of several senders freeing into one arena.
 
-[Single thread](benches/results/single.bbench) · [2 threads](benches/results/workers-2.bbench) · [8 threads](benches/results/workers-8.bbench) · [16 threads](benches/results/workers-16.bbench) · [Serial/bulk](benches/results/serial-bulk.bbench)
+[Single thread](benches/results/single.bbench) - [2 threads](benches/results/workers-2.bbench) - [8 threads](benches/results/workers-8.bbench) - [16 threads](benches/results/workers-16.bbench) - [Serial/bulk](benches/results/serial-bulk.bbench)
 
 ###### Freestanding results
 
@@ -1138,12 +1141,12 @@ The [static amd64 comparison](benches/results/workers-native.json) uses two micr
 
 <!-- bench:native -->
 
-![Freestanding results · p50 and p99.9 latency in nanoseconds](benches/charts/workers-native.svg)
+![Freestanding results - p50 and p99.9 latency in nanoseconds](benches/charts/workers-native.svg)
 
 <details>
 <summary>CPU core cycles per pair</summary>
 
-![Freestanding results · CPU core cycles per pair](benches/charts/workers-native-cycles.svg)
+![Freestanding results - CPU core cycles per pair](benches/charts/workers-native-cycles.svg)
 
 [TSC reference cycles, core cycles and memory use](benches/results/workers-native.bbench)
 
@@ -1151,52 +1154,52 @@ The [static amd64 comparison](benches/results/workers-native.json) uses two micr
 
 <!-- /bench:native -->
 
-###### Reproduce the results
+###### Benchmark reproduction
 
 <!-- bench:host -->
 
-The 26 December 2026 measurements used Intel Core i7-5960X CPU @ 3.00GHz and `g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`. Add `--chef` to reproduce the queued builds with `--perf --fp --no-ssp --no-lto`. The 16 workers used logical CPUs 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0. Smaller runs used the first one, two or eight CPUs in that order. All fibmalloc builds used the same [headers](src) (SHA-256 prefix `0985c2d1496c`). Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad) used their inline C++ APIs. The runner verified the `malloc` and `free` bindings for all nine external allocators.
+The 26 December 2026 measurements used Intel Core i7-5960X CPU @ 3.00GHz and `g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)`. Queued builds used `--chef` with `--perf --fp --no-ssp --no-lto`. The 16 workers used logical CPUs 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0. Smaller runs used the first one, two or eight CPUs in that order. All fibmalloc builds used the same [headers](src) (SHA-256 prefix `0985c2d1496c`). Fibmalloc and [pinned abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad) used their inline C++ APIs. The runner verified the `malloc` and `free` bindings for all nine external allocators.
 
 <!-- /bench:host -->
 
 The single-threaded driver checks the locking mode at compile time. For abcmalloc the [runner](scripts/bench.py) generates a configuration header that sets `__default_multithread_safe` to `false`. Fibmalloc accepts `-DMICRON_ABC_SINGLE_THREADED` directly.
 
-Install the [comparison providers](#comparison-providers) and build their libraries with `ninja build_vs`. The full comparison needs an amd64 host with 16 available logical CPUs and access to user-mode hardware counters through `perf_event_open`. Run the following command from the repository root.
+The full comparison requires the [comparison providers](#comparison-providers) built with `ninja build_vs`, an amd64 host with 16 available logical CPUs and access to user-mode hardware counters through `perf_event_open`. The refresh command runs from the repository root.
 
 ```sh
 python3 scripts/rebake_benches.py
 ```
 
-The [script](scripts/rebake_benches.py) rebuilds the drivers and runs the groups, the bitmap probe and the [contention test](benches/results/README.md#many-senders-one-owner) under the guards described above. It sets `GLIBC_TUNABLES=glibc.pthread.rseq=0` for Google TCMalloc's per-CPU caches. Each round uses the same seed across allocators and rotates their order. Add `--cpu 15 --other-cpu 14` to select the first two CPUs explicitly. If a run stops, reuse the `--resume` directory and CPU arguments printed at startup.
+The [script](scripts/rebake_benches.py) rebuilds the drivers and runs the groups, the bitmap probe and the [contention test](benches/results/README.md#many-senders-one-owner) under the guards described above. It sets `GLIBC_TUNABLES=glibc.pthread.rseq=0` for Google TCMalloc's per-CPU caches. Each round uses the same seed across allocators and rotates their order. `--cpu 15 --other-cpu 14` pins the first two workers explicitly. Interrupted runs resume with the `--resume` directory and CPU arguments printed at startup.
 
-The script reuses completed groups from the same day and checks the paired samples, bulk phases and counter coverage before publishing. Use `--render-only` to rebuild the reports from the saved measurements without running the benchmarks. To render only the SVG tables for GitHub light and dark themes, run `python3 scripts/thread_chart.py`.
+The script reuses completed groups from the same day and checks the paired samples, bulk phases and counter coverage before publishing. `--render-only` regenerates reports from saved measurements. `python3 scripts/thread_chart.py` renders only the SVG tables for GitHub light and dark themes.
 
-Run `python3 tests/snapshot/benchmarks.py` to check worker placement, bulk accounting, provider coverage and table formatting against the saved results.
+`python3 tests/snapshot/benchmarks.py` checks worker placement, bulk accounting, provider coverage and table formatting against the saved results.
 
-[Single-thread rounds](benches/results/single.json) · [2-thread rounds](benches/results/workers-2.json) · [8-thread rounds](benches/results/workers-8.json) · [16-thread rounds](benches/results/workers-16.json) · [Serial/bulk rounds](benches/results/serial-bulk.json) · [Freestanding rounds](benches/results/workers-native.json)
+[Single-thread rounds](benches/results/single.json) - [2-thread rounds](benches/results/workers-2.json) - [8-thread rounds](benches/results/workers-8.json) - [16-thread rounds](benches/results/workers-16.json) - [Serial/bulk rounds](benches/results/serial-bulk.json) - [Freestanding rounds](benches/results/workers-native.json)
 
 ##### Testing & validation
 
-Run the following targets from the repository root. The standalone build and its smoke tests need no systemd session. The larger test and benchmark targets use `scripts/guarded.sh` and require a systemd user session with cgroup v2, `flock`, GCC and binutils. The scripts export pinned inputs under `.build`, fetching missing revisions from GitHub. Comparisons and tests using the original compiler flags also use [abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad). A shared lock serializes compilation, tests and benchmarks. The scope limits resident memory, disables swap for the tests and caps CPU use at two cores. If the guard reports insufficient memory, wait for the host to recover and retry the target.
+All Ninja targets assume the repository root as the working directory. The standalone build and its smoke tests need no systemd session. The larger test and benchmark targets use `scripts/guarded.sh` and require a systemd user session with cgroup v2, `flock`, GCC and binutils. The scripts export pinned inputs under `.build`, fetching missing revisions from GitHub. Comparisons and tests using the original compiler flags also use [abcmalloc](https://github.com/rfgplk/abcmalloc/tree/08b137fa36f75c73cf1ff38b4bf1e899bd855aad). A shared lock serializes compilation, tests and benchmarks. The scope limits resident memory, disables swap for the tests and caps CPU use at two cores. Exit status 75 indicates insufficient host memory and requires a retry after recovery.
 
 | Command | Coverage |
 | --- | --- |
 | `ninja abi` | Separate C caller, two C++ translation units, weak exports, tree oracles, worker policy fixtures, provisioning, remote free, owner-only repair and hardened profiles |
-| `ninja inspect_live` | Read a stripped PIE through procfs with a cooperating worker pair, with and without Doctor history |
+| `ninja inspect_live` | Live inspection of a stripped PIE through procfs with a cooperating worker pair, with and without Doctor history |
 | `ninja check` | Original standalone tests and micron's native configuration matrix with shared-host endurance parameters |
 | `ninja soak` | Four long soaks at 65,536,000 operations each, including all ten random seeds and both 16-worker tests |
 | `ninja abcmalloc_tests` | Original standalone core, rigor and Doctor target groups. The single-thread soak uses the operation cap |
 | `ninja cross` | Original ARMv7 and AArch64 matrix, Fibonacci oracles, slot batches and inspection offsets under QEMU |
 | `ninja freestanding` | Static executables using micron startup on amd64, i386, ARMv7 and AArch64, including single-threaded builds and two native amd64 threading runs |
 | `ninja bench` | Regular local benchmarks |
-| `ninja rebake_benches` | Rebuild and rerun every published comparison and refresh the README and charts |
-| `ninja bench_bitmap` | Profile bitmap retrieval and generate stack reports and disassembly |
+| `ninja rebake_benches` | Full comparison suite with regenerated README tables and charts |
+| `ninja bench_bitmap` | Bitmap retrieval profiles, stack reports and disassembly |
 | `ninja bench_vs` | Matched comparisons with available peers |
 | `ninja bench_single`, `ninja bench_single_vs` | Main-thread allocation with and without locking, locally or with the available peers |
 | `ninja bench_threads`, `ninja bench_threads_vs` | One- and two-worker traces locally or with the available peers |
 | `ninja bench_eight`, `ninja bench_eight_vs` | Eight workers freeing locally and exchanging batches, locally or with the available peers |
 | `ninja bench_threads_freestanding` | The same nine traces with native amd64 micron threads and static startup |
-| `ninja build_vs` | Build all six local allocator checkouts without running benchmarks |
+| `ninja build_vs` | Library builds for all six local allocator checkouts without benchmark execution |
 | `ninja bench_allocations`, `ninja bench_allocations_vs` | Local or comparison allocation profiles |
 | `ninja legacy` | All six original benchmark programs against each allocator |
 | `ninja growth`, `ninja growth_vs` | Local or comparison first-write measurements through 32 MiB |
@@ -1204,7 +1207,7 @@ Run the following targets from the repository root. The standalone build and its
 
 The upstream `core/abcmalloc_leak` intentionally loops forever. The runner records CPU progress and resident pages during a timed observation. The other endurance tests accept their original default settings through `--profile full`. The benchmark sources live in `benches/general` and `benches`.
 
-Run the private sheet, buddy and TLSF fixtures in Micron with `--def MICRON_MALLOC_IMPL_LEGACY`. The fibmalloc suite covers its own page tree, runs and arena operations.
+Micron’s private sheet, buddy and TLSF fixtures require `--def MICRON_MALLOC_IMPL_LEGACY`. The fibmalloc suite covers its own page tree, runs and arena operations.
 
 ##### License
 
