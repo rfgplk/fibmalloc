@@ -45,6 +45,9 @@ cases = targets + [
     (name + suffix, cxx, [*flags, *options], start, emu)
     for suffix, options in (
         ("-policies", policies),
+        ("-poll", ["-DMICRON_ABC_MT=1"]),
+        ("-scrub-zero", ["-DMICRON_ABC_MT=1", "-DMICRON_ABC_ZERO_ON_FREE=true"]),
+        ("-scrub-poison", ["-DMICRON_ABC_MT=1", "-DMICRON_ABC_POISON_ON_FREE=true"]),
         ("-single", ["-DMICRON_ABC_SINGLE_THREADED"]),
     )
     for name, cxx, flags, start, emu in targets
@@ -65,7 +68,14 @@ for suffix, options in (
     )
 for name, cxx, flags, start, emu in cases:
     exe = dest / name
-    source = "freestanding_threads.cpp" if "-threads" in name else "freestanding.cpp"
+    if "-scrub-" in name:
+        source = ROOT / "tests/snapshot/remote_scrub.cpp"
+    elif name.endswith("-poll"):
+        source = ROOT / "tests/snapshot/remote_poll.cpp"
+    elif "-threads" in name:
+        source = ROOT / "tests/smoke/abi/freestanding_threads.cpp"
+    else:
+        source = ROOT / "tests/smoke/abi/freestanding.cpp"
     with Path(str(exe) + ".log").open("w") as log:
         cmd = [
             cxx,
@@ -76,7 +86,7 @@ for name, cxx, flags, start, emu in cases:
             "-DMICRON_ABCMALLOC_STD=1",
             "-I" + str(tree),
             *flags,
-            str(ROOT / "tests/smoke/abi" / source),
+            str(source),
             str(tree / "start" / start),
             str(tree / "start/start.cpp"),
             "-lgcc",

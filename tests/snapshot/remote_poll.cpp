@@ -24,6 +24,8 @@ poll(abc::__arena &owner, unsigned count, unsigned expected)
     if ( n > 64 ) return false;
     drained += n;
   }
+  // the embedded profile drains a full batch on each poll
+  if constexpr ( !abc::__default_per_class_free_cache ) expected = micron::min(count, 64u);
   return drained == count - expected;
 }
 
@@ -48,6 +50,13 @@ direct_reuse()
   auto *b = owner.push(size).ptr;
   if ( !a || !b || a == b ) return false;
   if ( !owner.__remote_push(a, 0) || !owner.__remote_push(b, 0) ) return false;
+  if constexpr ( !abc::__default_per_class_free_cache ) {
+    // both frees are consumed together and the last mapping stays in the bin
+    owner.__poll_remote();
+    if ( owner.__remote_drain() || owner.push(size).ptr != b ) return false;
+    auto *next = owner.push(size).ptr;
+    return next && next != b && owner.pop(next) && owner.pop(b);
+  }
   if ( owner.push(size).ptr != a || owner.push(size).ptr != b || owner.__remote_drain() ) return false;
   return owner.pop(a) && owner.pop(b);
 }
@@ -83,4 +92,5 @@ main()
     if ( !backlog(0) || !backlog(2) || !backlog(8) ) return 5;
   if ( !idle() ) return 6;
   if ( !direct_reuse() ) return 7;
+  return 0;
 }
