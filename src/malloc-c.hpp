@@ -179,23 +179,25 @@ memalign(usize alignment, usize size) noexcept
   return abc::__c_aligned(alignment, size);
 }
 
-extern "C" __MICRON_C_ALLOC_INTERPOSE void *
 #if defined(__micron_os_netbsd)
-valloc(usize size) __fib_c_alloc_spec
+#define __fib_valign_spec __fib_c_alloc_spec
 #else
-valloc(usize size) noexcept
+#define __fib_valign_spec noexcept
 #endif
+extern "C" __MICRON_C_ALLOC_INTERPOSE void *
+valloc(usize size) __fib_valign_spec
 {
   return abc::__c_aligned(abc::__system_pagesize, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-pvalloc(usize size) noexcept
+pvalloc(usize size) __fib_valign_spec
 {
   constexpr usize mask = abc::__system_pagesize - 1;
   if ( size > ~usize{} - mask ) return abc::__c_result(nullptr);
   return abc::__c_aligned(abc::__system_pagesize, (abc::__c_size(size) + mask) & ~mask);
 }
 
+#undef __fib_valign_spec
 #undef __MICRON_C_ALLOC_INTERPOSE
 #endif
