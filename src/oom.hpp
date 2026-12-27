@@ -22,7 +22,11 @@
 #pragma once
 
 #include "config.hpp"
+#if defined(__micron_os_bsd)
+#include <micron/bsd/sys/sysinfo.hpp>
+#else
 #include <micron/linux/sys/sysinfo.hpp>
+#endif
 
 namespace abc
 {

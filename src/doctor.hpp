@@ -27,7 +27,13 @@
 #include <micron/atomic/flag.hpp>
 #include <micron/bits/__ar.hpp>
 #include <micron/bits/__pause.hpp>
+#if defined(__micron_os_bsd)
+#include <micron/bsd/sys/sched.hpp>
+#include <micron/bsd/sys/signal.hpp>
+#include <micron/bsd/sysctl.hpp>
+#else
 #include <micron/linux/sys/signal.hpp>
+#endif
 #include <micron/memory/cmemory/memcpy.hpp>
 #include <micron/memory/cmemory/memset.hpp>
 #include <micron/syscall.hpp>
@@ -143,7 +149,11 @@ __doctor_want_color(void) noexcept
     if ( __doctor_color_cache < 0 ) {
 
       byte tio[64];
+#if defined(__micron_os_bsd)
+      long r = static_cast<long>(micron::syscall(SYS_ioctl, 2, 0x402c7413UL, static_cast<void *>(tio)));
+#else
       long r = static_cast<long>(micron::syscall(SYS_ioctl, 2, 0x5401UL, static_cast<void *>(tio)));
+#endif
       __doctor_color_cache = (r == 0) ? 1 : 0;
     }
     return __doctor_color_cache == 1;
@@ -190,7 +200,11 @@ __munmap_bytes(void *p, usize n) noexcept
 inline i32
 __gettid(void) noexcept
 {
+#if defined(__micron_os_bsd)
+  return static_cast<i32>(micron::__thread_id());
+#else
   return static_cast<i32>(micron::syscall(SYS_gettid));
+#endif
 }
 
 constexpr static const usize __doctor_bt_depth = 4;
@@ -222,6 +236,32 @@ __capture_backtrace(void **out, usize maxn) noexcept
 inline void
 __thread_name(i32 tid, char *out, usize cap) noexcept
 {
+#if defined(__micron_os_netbsd)
+  if ( !cap ) return;
+  out[0] = 0;
+  if ( tid < 1 ) return;
+  char name[64]{};
+  if ( micron::syscall(SYS__lwp_getname, tid, name, sizeof(name)) < 0 ) return;
+  usize n = 0;
+  while ( n + 1 < cap && n < sizeof(name) && name[n] ) {
+    out[n] = name[n];
+    ++n;
+  }
+  out[n] = 0;
+#elif defined(__micron_os_freebsd)
+  if ( cap ) out[0] = 0;
+  if ( cap < 2 || tid <= 0 ) return;
+  const int mib[]{ 1, 14, 17, static_cast<int>(micron::syscall(SYS_getpid)) };
+  micron::posix::__sysctl_records(mib, 4, [&](const micron::posix::kinfo_proc &p) {
+    if ( p.tid != tid ) return;
+    usize n = 0;
+    while ( n + 1 < cap && n < sizeof(p.tdname) && p.tdname[n] ) {
+      out[n] = p.tdname[n];
+      ++n;
+    }
+    out[n] = 0;
+  });
+#else
   if ( cap ) out[0] = 0;
   if ( cap < 2 || tid <= 0 ) return;
   char path[48];
@@ -248,6 +288,7 @@ __thread_name(i32 tid, char *out, usize cap) noexcept
   usize len = static_cast<usize>(r);
   while ( len && (out[len - 1] == '\n' || out[len - 1] == '\r') ) --len;
   out[len] = 0;
+#endif
 }
 
 inline void
@@ -308,6 +349,10 @@ __dr_longjmp(void **, int) noexcept      // rdi holds the buffer and esi holds t
                    : "memory");
 }
 
+#if defined(__micron_os_bsd)
+using __dr_sigcontext = micron::posix::__fault_regs;
+using __dr_ucontext = micron::posix::__fault_context;
+#else
 struct __dr_sigcontext {
   u64 r8, r9, r10, r11, r12, r13, r14, r15;
   u64 rdi, rsi, rbp, rbx, rdx, rax, rcx, rsp;
@@ -333,6 +378,7 @@ static_assert(__builtin_offsetof(__dr_sigcontext, err) == 152);
 static_assert(__builtin_offsetof(__dr_sigcontext, fpstate) == 184);
 static_assert(__builtin_offsetof(__dr_ucontext, mc) == 40);
 static_assert(__builtin_offsetof(__dr_ucontext, sigmask) == 296);
+#endif
 #else
 constexpr static const bool __crash_safe_on = false;      // only amd64 has a guarded sweep
 #endif
@@ -348,7 +394,11 @@ inline micron::atomic_flag __sig_install_once{};
 inline void
 __doctor_fault_handler(int sig, micron::posix::siginfo_t *info, void *ucontext) noexcept
 {
+#if defined(__micron_os_bsd)
+  const void *addr = info ? info->si_addr : nullptr;
+#else
   const void *addr = info ? info->_sifields._sigfault.si_addr : nullptr;
+#endif
   if ( __fault_armed ) {
     __fault_armed = false;
     __fault_addr = addr;
@@ -919,6 +969,17 @@ inline void
 __dump_maps(void) noexcept
 {
   if ( __maps_dumped.test_and_set(micron::memory_order_acquire) ) return;
+#if defined(__micron_os_bsd)
+  __d("  --- kern.proc.vmmap ---\n");
+  micron::posix::__vm_map([](const micron::posix::vm_entry &v, const char *path, usize) {
+    __d_ptr(reinterpret_cast<void *>(v.start));
+    __d("-");
+    __d_ptr(reinterpret_cast<void *>(v.end));
+    __d(" ");
+    __d(path);
+    __d_nl();
+  });
+#else
   const int fd = static_cast<int>(micron::syscall(SYS_open, "/proc/self/maps", 0 /*O_RDONLY*/, 0));
   if ( fd < 0 ) return;
   __d("  --- /proc/self/maps (resolve backtrace addrs: addr2line -e <binary> <addr - module base>) ---\n");
@@ -929,6 +990,7 @@ __dump_maps(void) noexcept
     abc::__write(buf, static_cast<usize>(r));
   }
   micron::syscall(SYS_close, fd);
+#endif
 }
 
 inline void
@@ -1486,10 +1548,23 @@ __forensics(const void *p, bool bt) noexcept
 inline const char *
 __sig_name(unsigned sig) noexcept
 {
+#if defined(__micron_os_bsd)
+  static const char *const names[]
+      = { nullptr, "HUP",  "INT",  "QUIT", "ILL",  "TRAP", "ABRT", "EMT", "FPE",  "KILL", "BUS",    "SEGV", "SYS",   "PIPE", "ALRM", "TERM",
+          "URG",   "STOP", "TSTP", "CONT", "CHLD", "TTIN", "TTOU", "IO",  "XCPU", "XFSZ", "VTALRM", "PROF", "WINCH", "INFO", "USR1", "USR2",
+#if defined(__micron_os_netbsd)
+          "PWR"
+#else
+          "THR",   "LIBRT"
+#endif
+        };
+  return sig < sizeof(names) / sizeof(*names) ? names[sig] : nullptr;
+#else
   static const char *const names[32] = { nullptr, "HUP",  "INT",  "QUIT", "ILL",    "TRAP",   "ABRT",  "BUS",  "FPE",  "KILL", "USR1",
                                          "SEGV",  "USR2", "PIPE", "ALRM", "TERM",   "STKFLT", "CHLD",  "CONT", "STOP", "TSTP", "TTIN",
                                          "TTOU",  "URG",  "XCPU", "XFSZ", "VTALRM", "PROF",   "WINCH", "IO",   "PWR",  "SYS" };
   return sig < 32 ? names[sig] : nullptr;
+#endif
 }
 
 inline void
@@ -1525,6 +1600,12 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
   __d_nl();
 
   __d("  cpu now      ");
+#if defined(__micron_os_bsd)
+  const long cpu = micron::posix::getcpu();
+  if ( cpu >= 0 ) {
+    __d("#");
+    __d_u(cpu);
+#else
   u32 cpu = ~0u, node = ~0u;
   if ( micron::syscall(SYS_getcpu, &cpu, &node, nullptr) == 0 ) {
     __d("#");
@@ -1532,14 +1613,25 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
     __d(" (node ");
     __d_u(node);
     __d(")");
+#endif
   } else
     __d("(unavailable)");
 
   __d("   affinity ");
+#if defined(__micron_os_bsd)
+  micron::posix::cpu_set_t cpus;
+  if ( micron::posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0 ) {
+    constexpr usize words = sizeof(cpus) / sizeof(u64);
+    static_assert(sizeof(cpus) == words * sizeof(u64));
+    u64 aff[words];
+    __builtin_memcpy(aff, &cpus, sizeof(aff));
+    constexpr usize ar = sizeof(aff);
+#else
   u64 aff[16] = {};
   const long ar = static_cast<long>(micron::syscall(SYS_sched_getaffinity, 0, sizeof(aff), aff));
   if ( ar > 0 && static_cast<usize>(ar) <= sizeof(aff) && (ar % 8) == 0 ) {
     const usize words = static_cast<usize>(ar) / 8;
+#endif
     usize top = words;
     while ( top > 1 && aff[top - 1] == 0 ) --top;
     const auto nib = [](unsigned x) -> char { return static_cast<char>(x < 10 ? ('0' + x) : ('a' + x - 10)); };
@@ -1561,9 +1653,22 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
     __d("(unavailable)");
   __d_nl();
 
+#if defined(__micron_os_bsd)
+  micron::posix::sigset_t mask{}, waiting{};
+#if defined(__micron_os_netbsd)
+  micron::syscall(SYS___sigprocmask14, micron::posix::sig_block, nullptr, &mask);
+  micron::syscall(SYS___sigpending14, &waiting);
+#else
+  micron::syscall(SYS_sigprocmask, micron::posix::sig_block, nullptr, &mask);
+  micron::syscall(SYS_sigpending, &waiting);
+#endif
+  const u64 blocked = mask.__val[0] | (u64(mask.__val[1]) << 32);
+  const u64 pending = waiting.__val[0] | (u64(waiting.__val[1]) << 32);
+#else
   u64 blocked = 0, pending = 0;
   micron::syscall(SYS_rt_sigprocmask, micron::posix::sig_block, nullptr, &blocked, micron::posix::__sig_syscall_size);
   micron::syscall(SYS_rt_sigpending, &pending, micron::posix::__sig_syscall_size);
+#endif
   if ( at_fault ) {
     __d("  sigmask      at-fault ");
     __d_sigset64(*at_fault);
@@ -2031,15 +2136,22 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
   __d_nl();
   __d("    trapno ");
   __d_u(m.trapno);
-  if ( m.trapno == 13 )
+#if defined(__micron_os_freebsd)
+  constexpr unsigned gp = 9, pf = 12, ac = 14;
+#elif defined(__micron_os_netbsd)
+  constexpr unsigned gp = 4, pf = 6, ac = 7;
+#else
+  constexpr unsigned gp = 13, pf = 14, ac = 17;
+#endif
+  if ( m.trapno == gp )
     __d(" (#GP)");
-  else if ( m.trapno == 14 )
+  else if ( m.trapno == pf )
     __d(" (#PF)");
-  else if ( m.trapno == 17 )
+  else if ( m.trapno == ac )
     __d(" (#AC)");
   __d("  err ");
   __d_hex64(m.err);
-  if ( m.trapno == 14 ) {      // page fault error code
+  if ( m.trapno == pf ) {      // page fault error code
     __d(" (");
     __d(m.err & 4 ? "user" : "kernel");
     __d((m.err & 16) ? " ifetch" : ((m.err & 2) ? " write" : " read"));
@@ -2048,6 +2160,10 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
     if ( m.err & 32 ) __d(", pkey");
     __d(")");
   }
+#if defined(__micron_os_freebsd)
+  __d("  addr ");
+  __d_hex64(m.addr);
+#elif !defined(__micron_os_netbsd)
   __d("  cr2 ");
   __d_hex64(m.cr2);
   __d_nl();
@@ -2055,6 +2171,7 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
   __d_hex64(m.oldmask);
   __d("  fpstate ");
   __d(m.fpstate ? "present" : "(null)");
+#endif
   __d_nl();
 }
 #endif
@@ -2084,7 +2201,11 @@ __report_hw_fault(int sig, const void *addr, const void *uctx) noexcept
     __d_nl();
 #if defined(__micron_arch_amd64)
     const __dr_ucontext *uc = static_cast<const __dr_ucontext *>(uctx);
+#if defined(__micron_os_bsd)
+    const u64 fmask = uc ? uc->sigmask.__val[0] | (u64(uc->sigmask.__val[1]) << 32) : 0;
+#else
     const u64 fmask = uc ? uc->sigmask : 0;
+#endif
     __dump_sched_sig_context(uc ? &fmask : nullptr);
     if ( uc ) __d_fault_regs(*uc);
 #else
