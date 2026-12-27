@@ -13,6 +13,8 @@
 <br clear="left"/>
 
 [![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#)
+[![FreeBSD](https://img.shields.io/badge/FreeBSD-14.5%20%7C%2015.2-AB2B28?logo=freebsd&logoColor=white)](#freebsd-and-netbsd)
+[![NetBSD](https://img.shields.io/badge/NetBSD-11.1-FF6600?logo=netbsd&logoColor=white)](#freebsd-and-netbsd)
 ![Version](https://img.shields.io/badge/version-1.1.1-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
@@ -31,7 +33,7 @@
 - **Diagnostics** include tier usage (`abc::which()`) and optional atomic counters for requests, grants and releases (`MICRON_ABC_STATS`, [`abc::stats()`](src/stats.hpp)).
 - **[Doctor](COMPATIBILITY.md#doctor-and-recovery)** records allocation events, reports leaks and diagnoses invalid frees. Rescue can quarantine damaged grants. In aggressive rescue mode, the owner can also rebuild free indexes with `abc::doctor::fsck()` or `abc::doctor::audit()`.
 - **[Heap inspection](COMPATIBILITY.md#reading-a-fibmalloc-heap)** exposes a read-only ELF descriptor with optional metadata offsets and Doctor history.
-- **Integration** preserves the `abc` C++ API, weak C allocation symbols and `__boot_abcmalloc` worker hook. Freestanding Linux targets include amd64, i386, ARMv7 and AArch64.
+- **Integration** preserves the `abc` C++ API, weak C allocation symbols and `__boot_abcmalloc` worker hook. Freestanding Linux targets include amd64, i386, ARMv7 and AArch64. [FreeBSD and NetBSD](#freebsd-and-netbsd) support hosted and freestanding builds on i386, amd64 and AArch64.
 
 ------
 
@@ -367,6 +369,26 @@ g++ -std=c++23 -O2 -pthread -I.build/fib -DMICRON_ABCMALLOC_STD=1 example.cpp -o
 The generated `.build/fib` tree references `src/` in this checkout and requires only micron. Header changes require recompilation of every allocator translation unit. Standalone installations also require regeneration.
 
 The [ABC compatibility review](COMPATIBILITY.md) for micron 1.11 covers Doctor repair and quarantine, sheet operations, configuration differences and [Fibonacci window layout](COMPATIBILITY.md#reading-a-fibmalloc-heap). Doctor is disabled by default. Any definition of `ABCMALLOC_DOCTOR_HELP`, including `0`, enables it. Rescue and history flags alone leave Doctor off. `MICRON_ABC_INSPECT_DETAILS` independently publishes inspection offsets and selects full inbox records.
+
+###### FreeBSD and NetBSD
+
+Fibmalloc supports the following targets through Micron's native BSD ports. The table lists the combinations tested in full-system QEMU guests with Clang and LLD.
+
+| System | Architectures tested | Micron branch |
+| --- | --- | --- |
+| FreeBSD 14.5 | i386 (SSE2), amd64 | [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd) |
+| FreeBSD 15.2 | amd64, AArch64 | [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd) |
+| NetBSD 11.1 | i386 (SSE2), amd64, AArch64 | [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd) |
+
+Use the matching Micron branch and set the compiler target to the guest release. Micron selects Fibmalloc by default. Hosted programs use the target C runtime and pthreads. For freestanding programs, Duck links Micron's CRT with `-k` (exceptions disabled) or `-ke` (Micron exception runtime). For multithreaded freestanding builds, define `MICRON_ABC_MT=1` consistently, including when compiling the CRT.
+
+To install standalone headers from this checkout, set `MICRON_BSD` to the root of a provisioned Micron checkout on the matching branch. Set `prefix` to an empty installation directory for that system.
+
+```sh
+python3 scripts/standalone.py --headers-only --micron "$MICRON_BSD" --prefix "$prefix"
+```
+
+Include `<fibmalloc.hpp>` with `-I"$prefix/include"`. Hosted cross-builds also need the target sysroot. The guest tests cover allocation from C and C++, cross-thread frees and resizing, queue overflow, zeroing and poisoning on free, worker TLS and teardown. Doctor's guarded fault recovery is specific to amd64.
 
 ###### Single-threaded builds
 
