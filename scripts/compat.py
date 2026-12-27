@@ -217,6 +217,8 @@ for name, defs in [
     ("reuse", ["-DFIBMALLOC_RUN_HINT_COUNT=1"]),
     ("reuse", worker_policies),
     ("remote_poll", []),
+    ("remote_scrub", ["-DMICRON_ABC_ZERO_ON_FREE=true"]),
+    ("remote_scrub", ["-DMICRON_ABC_POISON_ON_FREE=true"]),
     ("remote_poll", ["-DFIBMALLOC_INBOX_SIZE=1024u"]),
     ("remote_poll", ["-DFIBMALLOC_INBOX_SIZE=2u"]),
     ("queue", []),
